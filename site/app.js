@@ -9,8 +9,8 @@
       navShowcase: '实机界面',
       navPlayground: '互动体验',
       navDownload: '下载',
-      topDownload: '下载 v1.0.1',
-      eyebrow: 'OPEN SOURCE · Tokenfield 1.0.1 · 纯本地只读',
+      topDownload: '下载 v1.1.0',
+      eyebrow: 'OPEN SOURCE · Tokenfield 1.1.0 · 纯本地只读',
       heroTitle: '抬眼看进度，顺手查额度。',
       heroCta: '下载 macOS 版 ↓',
       heroSpec: 'Apple 芯片（arm64） · macOS 14+ · 开源免费',
@@ -38,24 +38,26 @@
       curRow2: '日元订阅',
       curRow3: '人民币订阅',
       dlHeading: 'macOS 原生开源版',
-      dlMeta: 'v1.0.1（Build 7） · Apple Silicon (arm64)',
+      dlMeta: 'v1.1.0（Build 8） · Apple Silicon (arm64)',
       dlDmg: '下载 .dmg ↓',
       dlSource: 'GitHub 源码 ↗',
       dlAll: '全部版本 ↗',
-      platMac: 'v1.0.1 现已提供',
+      brewCopy: '复制命令',
+      brewCopied: '已复制 ✓',
+      platMac: 'v1.1.0 现已提供',
       platLangK: '界面语言',
       platLangV: '简体中文 · English',
-      platHostK: '托管方式',
-      changelogTitle: '更新日志 · v1.0.1',
+      platHostK: '安装方式',
+      changelogTitle: '更新日志 · v1.1.0',
       changelogHTML: [
-        '<li><strong>首次启动三步新手引导</strong>：打开应用即可按步骤确认语言与默认币种、勾选监测的本地 Agent 与工作空间模块，并可一键开启交互式引导。</li>',
-        '<li><strong>自动读取系统语言与默认币种</strong>：支持自动识别 CNY / USD / JPY，无匹配时自动回退为简体中文 + 人民币或英文 + 美元。</li>',
-        '<li><strong>修复 Antigravity Token 统计偏低</strong>：将缓存读取 Token 纳入统一口径并全量扫描历史日志按日汇总，修复跨工具占比与 API 价值统计偏差。</li>',
-        '<li><strong>五源实时进度与 GitHub 主页双卡片</strong>：纯本地只读追踪 5 大 AI 编程助手，生成 500×312 等高明暗 SVG 卡片与 @2x 高清分享图。</li>'
+        '<li><strong>Claude Code 与 Gemini CLI 全量每日 Token 自动统计</strong>：四源（Codex / Antigravity / Claude Code / Gemini CLI）均支持开箱自动解析本地日志并汇入 GitHub 主页双卡片，Claude Code 支持子代理与流式去重防虚高，Gemini CLI 完整统计缓存与思考 Token。</li>',
+        '<li><strong>Homebrew Cask 一行安装</strong>：上线官方 Tap，支持 <code>brew install --cask lysandrazyq/tap/tokenfield</code> 快速安装与升级。</li>',
+        '<li><strong>首次启动三步引导与系统语言/币种自动适配</strong>：启动自动识别系统语言与 CNY / USD / JPY 默认币种，三步即可完成本地 Agent 与模块配置。</li>',
+        '<li><strong>纯本地只读隐私承诺</strong>：App Sandbox 仅精确放行日志元数据目录，绝不读取认证文件、对话正文或源码。</li>'
       ].join(''),
       installTitle: '首次安装说明',
-      installBody: '打开 DMG 将「额度终端.app」拖入「应用程序」；当前开源安装包采用临时签名（未经过 Apple 公证），首次打开如遇系统提示，可先核对 .sha256 校验和，再在「系统设置 → 隐私与安全性」点击「仍要打开」。',
-      footerCopy: 'Tokenfield 额度终端 · v1.0.1 开源版',
+      installBody: '推荐使用 Homebrew 一行安装（brew install --cask lysandrazyq/tap/tokenfield），或下载 DMG 将「额度终端.app」拖入「应用程序」。当前开源安装包采用临时签名（未经过 Apple 公证），首次打开如遇系统提示，可在「系统设置 → 隐私与安全性」点击「仍要打开」，或在终端运行 xattr -dr com.apple.quarantine "/Applications/额度终端.app"。',
+      footerCopy: 'Tokenfield 额度终端 · v1.1.0 开源版',
       footerIssues: '反馈与建议 ↗',
       lbRaw: '原图 ↗',
       githubUrl: 'https://github.com/Lysandrazyq/tokenfield',
@@ -83,8 +85,8 @@
       navShowcase: 'Showcase',
       navPlayground: 'Interactive',
       navDownload: 'Download',
-      topDownload: 'Download v1.0.1',
-      eyebrow: 'OPEN SOURCE · Tokenfield 1.0.1 · Local-First',
+      topDownload: 'Download v1.1.0',
+      eyebrow: 'OPEN SOURCE · Tokenfield 1.1.0 · Local-First',
       heroTitle: 'Glanceable progress. Effortless quota tracking.',
       heroCta: 'Download for Mac ↓',
       heroSpec: 'Apple Silicon (arm64) · macOS 14+ · Free & Open Source',
@@ -112,24 +114,26 @@
       curRow2: 'JPY Plan',
       curRow3: 'CNY Plan',
       dlHeading: 'Tokenfield for macOS',
-      dlMeta: 'v1.0.1 (Build 7) · Apple Silicon (arm64)',
+      dlMeta: 'v1.1.0 (Build 8) · Apple Silicon (arm64)',
       dlDmg: 'Download .dmg ↓',
       dlSource: 'Source on GitHub ↗',
       dlAll: 'All Releases ↗',
-      platMac: 'v1.0.1 Available',
+      brewCopy: 'Copy',
+      brewCopied: 'Copied ✓',
+      platMac: 'v1.1.0 Available',
       platLangK: 'Languages',
       platLangV: 'English · 简体中文',
-      platHostK: 'Hosted On',
-      changelogTitle: 'Release Notes · v1.0.1',
+      platHostK: 'Install Via',
+      changelogTitle: 'Release Notes · v1.1.0',
       changelogHTML: [
-        '<li><strong>First-Launch 3-Step Onboarding</strong>: Confirm language and default currency, pick monitored local agents and workspace modules, and launch the interactive walkthrough on first open.</li>',
-        '<li><strong>Automatic System Language & Currency</strong>: Detects system locale and currency (CNY / USD / JPY) at launch, falling back cleanly to Simplified Chinese + CNY or English + USD.</li>',
-        '<li><strong>Accurate Antigravity Token Accounting</strong>: Includes cached input reads on par with Codex and scans full local conversation history per day, fixing low Antigravity share on GitHub Profile Cards.</li>',
-        '<li><strong>5-Agent Live Progress & GitHub Cards</strong>: Local read-only menu bar capsule, 5h/7d dual-arc quota rings, and equal-height 500×312 light/dark SVG profile cards.</li>'
+        '<li><strong>Automatic Daily Token Accounting for Claude Code & Gemini CLI</strong>: Four local agents (Codex, Antigravity, Claude Code, Gemini CLI) now feed directly into GitHub Profile Cards with streaming deduplication, subagent scanning, and full cache/reasoning token accounting.</li>',
+        '<li><strong>One-Line Homebrew Cask Install</strong>: Install and upgrade effortlessly with <code>brew install --cask lysandrazyq/tap/tokenfield</code>.</li>',
+        '<li><strong>3-Step Onboarding & Locale Auto-Detection</strong>: Automatically picks up macOS language and default currency (CNY / USD / JPY) at first launch.</li>',
+        '<li><strong>Strict Local Read-Only Sandbox</strong>: Reads only scoped session metadata directories — never auth tokens, prompts, or source code.</li>'
       ].join(''),
       installTitle: 'First-Launch Note',
-      installBody: 'Open the DMG and drag Tokenfield into Applications. Open-source builds are ad-hoc signed (not Apple notarized): verify the .sha256 if desired, then choose Open Anyway in System Settings → Privacy & Security.',
-      footerCopy: 'Tokenfield · v1.0.1 Open Source',
+      installBody: 'Install in one command via Homebrew (brew install --cask lysandrazyq/tap/tokenfield), or download the DMG and drag Tokenfield into Applications. Open-source builds are ad-hoc signed (not Apple notarized): choose Open Anyway in System Settings → Privacy & Security, or run xattr -dr com.apple.quarantine "/Applications/额度终端.app".',
+      footerCopy: 'Tokenfield · v1.1.0 Open Source',
       footerIssues: 'Issues & Feedback ↗',
       lbRaw: 'Full Size ↗',
       githubUrl: 'https://github.com/Lysandrazyq/tokenfield/blob/main/README.en.md',
@@ -433,6 +437,31 @@
     syncCardTheme(currentCardTheme);
     if (save) { try { localStorage.setItem('tf-web-lang', currentLang); } catch {} }
   }
+
+  // Homebrew Copy Button
+  const brewCopyBtn = document.getElementById('brewCopyBtn');
+  const brewCmdEl = document.getElementById('brewCmd');
+  let brewCopyTimer = null;
+  brewCopyBtn?.addEventListener('click', async () => {
+    const cmd = brewCmdEl?.textContent?.trim() || 'brew install --cask lysandrazyq/tap/tokenfield';
+    try {
+      await navigator.clipboard.writeText(cmd);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = cmd;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      ta.remove();
+    }
+    brewCopyBtn.textContent = i18n[currentLang].brewCopied;
+    clearTimeout(brewCopyTimer);
+    brewCopyTimer = setTimeout(() => {
+      brewCopyBtn.textContent = i18n[currentLang].brewCopy;
+    }, 1800);
+  });
 
   // Initialize theme + language (?lang=en takes priority over saved preference)
   let savedTheme = null;

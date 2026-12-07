@@ -410,6 +410,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .dl-meta { margin: 0; font-size: 12.5px; color: var(--ink-3); }
 .dl-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
+.brew-bar {
+  margin-top: 14px; padding: 14px 20px; border-radius: 20px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+}
+.brew-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.brew-tag {
+  font-size: 11px; font-weight: 650; letter-spacing: 0.08em;
+  padding: 4px 9px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.brew-cmd {
+  font-size: 13px; color: var(--ink); word-break: break-all;
+  user-select: all;
+}
+.brew-copy { padding: 8px 14px; font-size: 12.5px; white-space: nowrap; }
+
 .platform-strip {
   margin: 16px 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
 }

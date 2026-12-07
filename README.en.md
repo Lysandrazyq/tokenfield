@@ -4,7 +4,7 @@
 
 > Glanceable progress. Effortless quota tracking. A native macOS companion built in Swift & SwiftUI for monitoring live AI coding agents, dual-arc 5h/7d quotas, multi-currency subscriptions, and **local SVG GitHub Profile Cards**.
 
-[Download for Mac (v1.0.1 · Apple Silicon)](https://github.com/Lysandrazyq/tokenfield/releases/latest) · [Website](https://lysandrazyq.github.io/tokenfield/?lang=en) · [Changelog](CHANGELOG.md) · [Build Guide](docs/BUILD.en.md)
+[Download for Mac (v1.1.0 · Apple Silicon)](https://github.com/Lysandrazyq/tokenfield/releases/latest) · [Website](https://lysandrazyq.github.io/tokenfield/?lang=en) · [Changelog](CHANGELOG.md) · [Build Guide](docs/BUILD.en.md)
 
 <p>
   <a href="https://www.producthunt.com/products/tokenfield?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-tokenfield" target="_blank" rel="noopener noreferrer">
@@ -69,8 +69,8 @@
 | :--- | :--- |
 | **Antigravity** | Local session summaries + open-source bridge plugin `antigravity-plugin/tokenfield-quota` |
 | **Codex** | Read-only `~/.codex/sessions/` telemetry with Guardian approval grouping and live task phases |
-| **Claude Code** | `~/.claude/projects/` session phases and tool activity metadata |
-| **Gemini CLI** | `~/.gemini/tmp/` session state and tool invocation metadata |
+| **Claude Code** | `~/.claude/projects/` live task phases & automatic daily token accounting (with subagents, streaming deduplication & prompt cache pricing) |
+| **Gemini CLI** | `~/.gemini/tmp/` session activity & automatic daily token accounting (`input` / `cached` / `thoughts` / `output`) |
 | **Cursor** | Local workspace activity metadata |
 
 - A quiet menu bar capsule shows live task stages and parallel sessions at a glance, with per-source toggles.
@@ -98,9 +98,26 @@
 
 ## Installation (macOS)
 
-1. Download `Tokenfield-1.0.1-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Lysandrazyq/tokenfield/releases/latest) (**Apple Silicon `arm64`**, **macOS 14+**).
-2. Quit any previous version first, then drag **Tokenfield (额度终端.app)** into `Applications`.
-3. Open-source builds are ad-hoc signed (not notarized with Apple). Verify the `.sha256` checksum if desired, then open **System Settings → Privacy & Security → Open Anyway** on first launch.
+Requires **Apple Silicon (`arm64`)** and **macOS 14+**.
+
+### Option 1: Install via Homebrew (Recommended)
+
+```bash
+brew install --cask lysandrazyq/tap/tokenfield
+```
+
+To upgrade later:
+
+```bash
+brew upgrade --cask lysandrazyq/tap/tokenfield
+```
+
+### Option 2: Download the DMG
+
+1. Download `Tokenfield-1.1.0-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Lysandrazyq/tokenfield/releases/latest).
+2. Quit any previous version first, then drag **Tokenfield (`额度终端.app`)** into `Applications`.
+
+> **First-Launch Note**: Open-source builds are ad-hoc signed (not Apple notarized). Verify the `.sha256` checksum if desired, then open **System Settings → Privacy & Security → Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/额度终端.app"`.
 
 ---
 

@@ -354,6 +354,54 @@ public enum GitHubCardAggregator {
             liveBuckets[key] = bucket
         }
 
+        // 4. Claude Code daily token usage (deduplicated local JSONL scan)
+        for item in input.claudeCodeSnapshot?.dailyTokenUsage ?? [] where item.effectiveTotalTokens > 0 {
+            let key = DaySourceKey(day: item.date, source: .claudeCode)
+            var bucket = liveBuckets[key] ?? Bucket()
+            bucket.tokens += item.effectiveTotalTokens
+
+            if let model = resolveModelByName(item.model, fallbackProvider: "claude", catalog: input.catalog) {
+                let usdCost = claudeTokenCostUSD(
+                    inputTokens: item.inputTokens,
+                    cacheCreationTokens: item.cacheCreationTokens,
+                    cacheReadTokens: item.cacheReadTokens,
+                    outputTokens: item.outputTokens,
+                    model: model,
+                    settings: input.settings
+                )
+                if usdCost > 0 {
+                    bucket.costUSD += usdCost
+                    bucket.hasCost = true
+                }
+            }
+            liveBuckets[key] = bucket
+        }
+
+        // 5. Gemini CLI daily token usage (local ~/.gemini/tmp/*/chats/*.json scan)
+        for item in input.geminiCLISnapshot?.dailyTokenUsage ?? [] where item.effectiveTotalTokens > 0 {
+            let key = DaySourceKey(day: item.date, source: .geminiCLI)
+            var bucket = liveBuckets[key] ?? Bucket()
+            bucket.tokens += item.effectiveTotalTokens
+
+            if let model = resolveModelByName(item.model, fallbackProvider: "gemini", catalog: input.catalog) {
+                let effectiveInput = max(max(0, item.inputTokens), max(0, item.cachedTokens))
+                let effectiveOutput = max(0, item.outputTokens) + max(0, item.thoughtsTokens) + max(0, item.toolTokens)
+                let usdCost = tokenCostUSD(
+                    inputTokens: effectiveInput,
+                    cachedInputTokens: item.cachedTokens,
+                    outputTokens: effectiveOutput,
+                    model: model,
+                    settings: input.settings,
+                    inputIncludesCached: true
+                )
+                if usdCost > 0 {
+                    bucket.costUSD += usdCost
+                    bucket.hasCost = true
+                }
+            }
+            liveBuckets[key] = bucket
+        }
+
         // Merge ledger & live buckets per (day, source)
         let allKeys = Set(ledgerBuckets.keys).union(liveBuckets.keys)
         var byDate: [String: GitHubCardDailyRecord] = [:]
@@ -617,6 +665,29 @@ public enum GitHubCardAggregator {
         if lower.contains("claude") { return "claude" }
         if lower.contains("gpt") || lower.contains("codex") || lower.contains("o3") || lower.contains("o4") { return "chatgpt" }
         return "gemini"
+    }
+
+    private static func claudeTokenCostUSD(
+        inputTokens: Int64,
+        cacheCreationTokens: Int64,
+        cacheReadTokens: Int64,
+        outputTokens: Int64,
+        model: APIModel,
+        settings: AppSettings
+    ) -> Double {
+        let baseIn = max(0, inputTokens)
+        let cacheWrite = max(0, cacheCreationTokens)
+        let cacheRead = max(0, cacheReadTokens)
+        let out = max(0, outputTokens)
+        let cachedPrice = model.cachedInput ?? (model.input * 0.1)
+        let cacheWritePrice = model.input * 1.25
+        let raw = (
+            Double(baseIn) * model.input
+            + Double(cacheWrite) * cacheWritePrice
+            + Double(cacheRead) * cachedPrice
+            + Double(out) * model.output
+        ) / 1_000_000.0
+        return Finance.convert(raw, from: model.currency, to: .usd, settings: settings)
     }
 
     private static func tokenCostUSD(

@@ -46,19 +46,70 @@ public struct ExternalAgentSessionSnapshot: Codable, Equatable, Identifiable, Se
     }
 }
 
+public struct ExternalAgentDailyTokenUsage: Codable, Equatable, Sendable {
+    public let date: String
+    public let model: String?
+    public let inputTokens: Int64
+    public let cachedTokens: Int64
+    public let outputTokens: Int64
+    public let thoughtsTokens: Int64
+    public let toolTokens: Int64
+    public let totalTokens: Int64
+    public let requests: Int
+    public let lastActivityAt: Date?
+
+    public init(
+        date: String,
+        model: String? = nil,
+        inputTokens: Int64,
+        cachedTokens: Int64 = 0,
+        outputTokens: Int64,
+        thoughtsTokens: Int64 = 0,
+        toolTokens: Int64 = 0,
+        totalTokens: Int64 = 0,
+        requests: Int,
+        lastActivityAt: Date? = nil
+    ) {
+        self.date = date
+        self.model = model
+        self.inputTokens = inputTokens
+        self.cachedTokens = cachedTokens
+        self.outputTokens = outputTokens
+        self.thoughtsTokens = thoughtsTokens
+        self.toolTokens = toolTokens
+        self.totalTokens = totalTokens
+        self.requests = requests
+        self.lastActivityAt = lastActivityAt
+    }
+
+    /// Unified total token volume (Gemini CLI `input` already includes `cached`; `thoughts` & `tool` are counted alongside `output`).
+    public var effectiveTotalTokens: Int64 {
+        let effectiveInput = max(max(0, inputTokens), max(0, cachedTokens))
+        let computed = effectiveInput + max(0, outputTokens) + max(0, thoughtsTokens) + max(0, toolTokens)
+        return max(max(0, totalTokens), computed)
+    }
+}
+
 public struct ExternalAgentMonitorSnapshot: Equatable, Sendable {
     public let source: DevTaskSource
     public let sessions: [ExternalAgentSessionSnapshot]
     public let lastUpdatedAt: Date
+    public let dailyTokenUsage: [ExternalAgentDailyTokenUsage]
 
-    public init(source: DevTaskSource, sessions: [ExternalAgentSessionSnapshot], lastUpdatedAt: Date) {
+    public init(
+        source: DevTaskSource,
+        sessions: [ExternalAgentSessionSnapshot],
+        lastUpdatedAt: Date,
+        dailyTokenUsage: [ExternalAgentDailyTokenUsage] = []
+    ) {
         self.source = source
         self.sessions = sessions
         self.lastUpdatedAt = lastUpdatedAt
+        self.dailyTokenUsage = dailyTokenUsage
     }
 
     public static func empty(source: DevTaskSource, at now: Date = Date()) -> Self {
-        Self(source: source, sessions: [], lastUpdatedAt: now)
+        Self(source: source, sessions: [], lastUpdatedAt: now, dailyTokenUsage: [])
     }
 }
 
@@ -70,8 +121,22 @@ public actor GeminiCLILogReader {
         let modifiedAt: Date
     }
 
+    private struct DailyTokenAccum {
+        var inputTokens: Int64 = 0
+        var cachedTokens: Int64 = 0
+        var outputTokens: Int64 = 0
+        var thoughtsTokens: Int64 = 0
+        var toolTokens: Int64 = 0
+        var totalTokens: Int64 = 0
+        var requests: Int = 0
+        var model: String?
+        var lastActivityAt: Date?
+    }
+
     private let rootURL: URL
+    private let maxTokenScanBytes: UInt64 = 32 * 1024 * 1024
     private var cache: [String: (fingerprint: FileFingerprint, session: ExternalAgentSessionSnapshot)] = [:]
+    private var dailyTokenCache: [String: (fingerprint: FileFingerprint, perDay: [String: DailyTokenAccum])] = [:]
 
     public init(rootURL: URL) {
         self.rootURL = rootURL
@@ -145,7 +210,156 @@ public actor GeminiCLILogReader {
 
         cache = cache.filter { activeKeys.contains($0.key) }
         sessions.sort { ($0.lastActivityAt ?? .distantPast) > ($1.lastActivityAt ?? .distantPast) }
-        return ExternalAgentMonitorSnapshot(source: .geminiCLI, sessions: sessions, lastUpdatedAt: now)
+
+        let dailyTokenUsage = scanAllGeminiDailyTokens(candidates: Array(candidates.prefix(500)))
+        return ExternalAgentMonitorSnapshot(
+            source: .geminiCLI,
+            sessions: sessions,
+            lastUpdatedAt: now,
+            dailyTokenUsage: dailyTokenUsage
+        )
+    }
+
+    private func scanAllGeminiDailyTokens(
+        candidates: [(url: URL, workspace: String, fp: FileFingerprint)]
+    ) -> [ExternalAgentDailyTokenUsage] {
+        let cal = DateCodec.gregorianCalendar(.current)
+        var combined: [String: DailyTokenAccum] = [:]
+        var activeKeys: Set<String> = []
+
+        for item in candidates {
+            guard item.url.pathExtension == "json",
+                  item.url.deletingLastPathComponent().lastPathComponent == "chats",
+                  item.fp.size > 0, item.fp.size <= maxTokenScanBytes else {
+                continue
+            }
+            let key = item.url.path
+            activeKeys.insert(key)
+            let perDay: [String: DailyTokenAccum]
+            if let cached = dailyTokenCache[key], cached.fingerprint == item.fp {
+                perDay = cached.perDay
+            } else {
+                let parsed = parseGeminiDailyTokens(
+                    url: item.url,
+                    fallbackDate: item.fp.modifiedAt,
+                    calendar: cal
+                )
+                dailyTokenCache[key] = (item.fp, parsed)
+                perDay = parsed
+            }
+
+            for (day, bucket) in perDay {
+                var acc = combined[day] ?? DailyTokenAccum()
+                acc.inputTokens += bucket.inputTokens
+                acc.cachedTokens += bucket.cachedTokens
+                acc.outputTokens += bucket.outputTokens
+                acc.thoughtsTokens += bucket.thoughtsTokens
+                acc.toolTokens += bucket.toolTokens
+                acc.totalTokens += bucket.totalTokens
+                acc.requests += bucket.requests
+                if let ts = bucket.lastActivityAt,
+                   acc.lastActivityAt == nil || ts >= acc.lastActivityAt! {
+                    acc.lastActivityAt = ts
+                    if let m = bucket.model, !m.isEmpty { acc.model = m }
+                } else if acc.model == nil, let m = bucket.model, !m.isEmpty {
+                    acc.model = m
+                }
+                combined[day] = acc
+            }
+        }
+        dailyTokenCache = dailyTokenCache.filter { activeKeys.contains($0.key) }
+
+        return combined.map { day, acc in
+            ExternalAgentDailyTokenUsage(
+                date: day,
+                model: acc.model,
+                inputTokens: acc.inputTokens,
+                cachedTokens: acc.cachedTokens,
+                outputTokens: acc.outputTokens,
+                thoughtsTokens: acc.thoughtsTokens,
+                toolTokens: acc.toolTokens,
+                totalTokens: acc.totalTokens,
+                requests: acc.requests,
+                lastActivityAt: acc.lastActivityAt
+            )
+        }
+        .filter { $0.effectiveTotalTokens > 0 }
+        .sorted { $0.date < $1.date }
+    }
+
+    private func parseGeminiDailyTokens(
+        url: URL,
+        fallbackDate: Date,
+        calendar: Calendar
+    ) -> [String: DailyTokenAccum] {
+        guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
+              UInt64(data.count) <= maxTokenScanBytes,
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return [:]
+        }
+
+        let sessionStamp = (dict["lastUpdated"] as? String).flatMap(AntigravityLogReader.parseTimestamp)
+            ?? (dict["startTime"] as? String).flatMap(AntigravityLogReader.parseTimestamp)
+            ?? fallbackDate
+        let sessionModel = (dict["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var perDay: [String: DailyTokenAccum] = [:]
+
+        func recordTokens(_ tokensObj: [String: Any], stamp: Date, model: String?) {
+            let input = Self.nonNegativeInt64(tokensObj["input"] ?? tokensObj["promptTokenCount"])
+            let cached = Self.nonNegativeInt64(tokensObj["cached"] ?? tokensObj["cachedContentTokenCount"])
+            let output = Self.nonNegativeInt64(tokensObj["output"] ?? tokensObj["candidatesTokenCount"])
+            let thoughts = Self.nonNegativeInt64(tokensObj["thoughts"] ?? tokensObj["thoughtsTokenCount"])
+            let tool = Self.nonNegativeInt64(tokensObj["tool"] ?? tokensObj["toolUsePromptTokenCount"])
+            let rawTotal = Self.nonNegativeInt64(tokensObj["total"] ?? tokensObj["totalTokenCount"])
+            let effectiveInput = max(input, cached)
+            let total = max(rawTotal, effectiveInput + output + thoughts + tool)
+            guard total > 0 else { return }
+
+            let day = DateCodec.day(stamp, calendar: calendar)
+            var acc = perDay[day] ?? DailyTokenAccum()
+            acc.inputTokens += input
+            acc.cachedTokens += cached
+            acc.outputTokens += output
+            acc.thoughtsTokens += thoughts
+            acc.toolTokens += tool
+            acc.totalTokens += total
+            acc.requests += 1
+            if acc.lastActivityAt == nil || stamp >= acc.lastActivityAt! {
+                acc.lastActivityAt = stamp
+                if let model, !model.isEmpty { acc.model = model }
+            } else if acc.model == nil, let model, !model.isEmpty {
+                acc.model = model
+            }
+            perDay[day] = acc
+        }
+
+        if let messages = dict["messages"] as? [[String: Any]], !messages.isEmpty {
+            var foundMessageTokens = false
+            for msg in messages {
+                guard let tokensObj = msg["tokens"] as? [String: Any] else { continue }
+                foundMessageTokens = true
+                let stamp = (msg["timestamp"] as? String).flatMap(AntigravityLogReader.parseTimestamp) ?? sessionStamp
+                let rawModel = (msg["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let model = (rawModel?.isEmpty == false) ? rawModel : sessionModel
+                recordTokens(tokensObj, stamp: stamp, model: model)
+            }
+            if !foundMessageTokens, let topTokens = dict["tokens"] as? [String: Any] {
+                recordTokens(topTokens, stamp: sessionStamp, model: sessionModel)
+            }
+        } else if let topTokens = dict["tokens"] as? [String: Any] {
+            recordTokens(topTokens, stamp: sessionStamp, model: sessionModel)
+        }
+
+        return perDay
+    }
+
+    private static func nonNegativeInt64(_ raw: Any?) -> Int64 {
+        if let v = raw as? Int64 { return max(0, v) }
+        if let v = raw as? Int { return max(0, Int64(v)) }
+        if let v = raw as? Double, v.isFinite { return max(0, Int64(v.rounded())) }
+        if let v = raw as? NSNumber { return max(0, v.int64Value) }
+        return 0
     }
 
     private func parseGeminiSessionFile(url: URL, workspace: String, modifiedAt: Date, now: Date) -> ExternalAgentSessionSnapshot {

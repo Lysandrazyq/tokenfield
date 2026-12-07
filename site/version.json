@@ -1,12 +1,12 @@
 {
-  "version": "1.0.1",
-  "build": 7,
+  "version": "1.1.0",
+  "build": 8,
   "releasedAt": "2026-12-07",
-  "downloadURL": "https://github.com/Lysandrazyq/tokenfield/releases/latest/download/Tokenfield-1.0.1-macOS-arm64.dmg",
-  "sha256": "a1926e87a5c0498136531bb9b40268b1c4708952239bfd8a5fd97c779a280cb9",
+  "downloadURL": "https://github.com/Lysandrazyq/tokenfield/releases/latest/download/Tokenfield-1.1.0-macOS-arm64.dmg",
+  "sha256": "c6853529641f261edfce65c0b21eb9aabf490bb426254906e82cebdff6dc8199",
   "notes": [
-    "新增首次启动三步新手引导：确认语言与默认币种、勾选监测的本地 Agent 与工作空间模块，支持一键开启分步交互引导",
-    "启动自动读取系统语言与默认币种（支持 CNY / USD / JPY），无匹配时自动降级为简体中文 + 人民币或英文 + 美元",
-    "修复 Antigravity Token 统计漏算缓存读取与仅统计单日导致占比偏低（1%）的问题，全量增量汇总历史每日 Token 并同步更新插件至 v1.1.0"
+    "新增 Claude Code 与 Gemini CLI 本地日志全量每日 Token 自动统计：四源开箱自动汇总进 GitHub 主页双卡片与等价 API 价值",
+    "Claude Code 自动按 message.id / requestId 去重并支持子代理与缓存 Token 计价；Gemini CLI 完整覆盖 input / cached / thoughts / output",
+    "上线官方 Homebrew Tap，支持 brew install --cask lysandrazyq/tap/tokenfield 一行安装与升级"
   ]
 }

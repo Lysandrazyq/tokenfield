@@ -4,7 +4,7 @@
 
 > 抬眼看进度，顺手查额度。面向 macOS（Apple 芯片）的原生 Swift / SwiftUI 多 AI 编程工具进度、双弧额度、订阅账本与 **GitHub 主页每日 Token 卡片**终端。
 
-[下载 Mac 正式版（v1.0.1 · arm64）](https://github.com/Lysandrazyq/tokenfield/releases/latest) · [官网](https://lysandrazyq.github.io/tokenfield/) · [更新日志](CHANGELOG.md) · [构建说明](docs/BUILD.md)
+[下载 Mac 正式版（v1.1.0 · arm64）](https://github.com/Lysandrazyq/tokenfield/releases/latest) · [官网](https://lysandrazyq.github.io/tokenfield/) · [更新日志](CHANGELOG.md) · [构建说明](docs/BUILD.md)
 
 <p>
   <a href="https://www.producthunt.com/products/tokenfield?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-tokenfield" target="_blank" rel="noopener noreferrer">
@@ -70,8 +70,8 @@
 | :--- | :--- |
 | **Antigravity** | 本地会话摘要 + 开源桥接插件 `antigravity-plugin/tokenfield-quota`（5h/7d 消耗与本轮/今日 Token） |
 | **Codex** | `~/.codex/sessions/` 只读遥测，自动归并 Guardian 审批日志，区分执行命令 / 查阅文件 / 联网检索 / 等待审批等状态 |
-| **Claude Code** | `~/.claude/projects/` 会话阶段与工具活动元数据 |
-| **Gemini CLI** | `~/.gemini/tmp/` 会话状态与工具调用元数据 |
+| **Claude Code** | `~/.claude/projects/` 实时阶段与全量每日 Token 自动统计（含子代理、流式去重与缓存 Token 计价） |
+| **Gemini CLI** | `~/.gemini/tmp/` 会话状态与全量每日 Token 自动统计（`input` / `cached` / `thoughts` / `output`） |
 | **Cursor** | 本地工作区活跃状态元数据 |
 
 - 菜单栏灵动胶囊一眼看清当前活跃任务阶段与并行数量，支持单独开关 5 个来源。
@@ -99,9 +99,26 @@
 
 ## 安装 Mac 版
 
-1. 前往 [Releases](https://github.com/Lysandrazyq/tokenfield/releases/latest) 下载 `Tokenfield-1.0.1-macOS-arm64.dmg`（仅支持 Apple 芯片 `arm64`，需要 **macOS 14+**）。
+支持 **Apple 芯片（`arm64`）**，需要 **macOS 14+**。
+
+### 方式一：Homebrew 一行安装（推荐）
+
+```bash
+brew install --cask lysandrazyq/tap/tokenfield
+```
+
+后续升级直接执行：
+
+```bash
+brew upgrade --cask lysandrazyq/tap/tokenfield
+```
+
+### 方式二：下载 DMG 安装包
+
+1. 前往 [Releases](https://github.com/Lysandrazyq/tokenfield/releases/latest) 下载 `Tokenfield-1.1.0-macOS-arm64.dmg`。
 2. 更新前请先正常退出旧版应用，将「额度终端.app」拖入 `Applications`（包内附带「卸载旧版本.app」，移走旧副本时保留账本与设置）。
-3. 当前开源发行包采用本机临时签名（未经过 Apple 公证）。首次打开如遇系统提示，可先用 `.sha256` 核对校验和，再在「系统设置 → 隐私与安全性」点击「仍要打开」。
+
+> **首次打开说明**：当前开源发行包采用本机临时签名（未经过 Apple 公证）。首次打开如遇系统提示，可先核对 `.sha256` 校验和，再在「系统设置 → 隐私与安全性」点击「仍要打开」，或在终端执行 `xattr -dr com.apple.quarantine "/Applications/额度终端.app"`。
 
 ---
 

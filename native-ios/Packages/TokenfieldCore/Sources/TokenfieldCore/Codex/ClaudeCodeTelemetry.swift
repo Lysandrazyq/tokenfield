@@ -57,15 +57,58 @@ public struct ClaudeCodeSessionSnapshot: Codable, Equatable, Identifiable, Senda
     }
 }
 
+public struct ClaudeCodeDailyTokenUsage: Codable, Equatable, Sendable {
+    public let date: String
+    public let model: String?
+    public let inputTokens: Int64
+    public let cacheCreationTokens: Int64
+    public let cacheReadTokens: Int64
+    public let outputTokens: Int64
+    public let requests: Int
+    public let lastActivityAt: Date?
+
+    public init(
+        date: String,
+        model: String? = nil,
+        inputTokens: Int64,
+        cacheCreationTokens: Int64 = 0,
+        cacheReadTokens: Int64 = 0,
+        outputTokens: Int64,
+        requests: Int,
+        lastActivityAt: Date? = nil
+    ) {
+        self.date = date
+        self.model = model
+        self.inputTokens = inputTokens
+        self.cacheCreationTokens = cacheCreationTokens
+        self.cacheReadTokens = cacheReadTokens
+        self.outputTokens = outputTokens
+        self.requests = requests
+        self.lastActivityAt = lastActivityAt
+    }
+
+    /// Unified total token volume including prompt cache writes and reads.
+    public var effectiveTotalTokens: Int64 {
+        max(0, inputTokens) + max(0, cacheCreationTokens) + max(0, cacheReadTokens) + max(0, outputTokens)
+    }
+}
+
 public struct ClaudeCodeMonitorSnapshot: Equatable, Sendable {
     public let sessions: [ClaudeCodeSessionSnapshot]
     public let scannedAt: Date
     public let warnings: Int
+    public let dailyTokenUsage: [ClaudeCodeDailyTokenUsage]
 
-    public init(sessions: [ClaudeCodeSessionSnapshot], scannedAt: Date, warnings: Int) {
+    public init(
+        sessions: [ClaudeCodeSessionSnapshot],
+        scannedAt: Date,
+        warnings: Int,
+        dailyTokenUsage: [ClaudeCodeDailyTokenUsage] = []
+    ) {
         self.sessions = sessions
         self.scannedAt = scannedAt
         self.warnings = warnings
+        self.dailyTokenUsage = dailyTokenUsage
     }
 }
 
@@ -89,11 +132,30 @@ public actor ClaudeCodeLogReader: AgentTelemetryProvider {
         let snapshot: ClaudeCodeSessionSnapshot
     }
 
+    private struct DailyTokenAccum {
+        var inputTokens: Int64 = 0
+        var cacheCreationTokens: Int64 = 0
+        var cacheReadTokens: Int64 = 0
+        var outputTokens: Int64 = 0
+        var requests: Int = 0
+        var model: String?
+        var lastActivityAt: Date?
+    }
+
+    private struct TokenUsageCacheEntry {
+        let fileNumber: UInt64?
+        let size: UInt64
+        let modified: Date?
+        let perDay: [String: DailyTokenAccum]
+    }
+
     private let root: URL
     private let projectsDirectory: URL
     private let tailBytes: UInt64 = 196_608
     private let maxLineBytes = 262_144
+    private let maxTokenScanBytes: UInt64 = 128 * 1024 * 1024
     private var fileCache: [String: FileCacheEntry] = [:]
+    private var tokenUsageCache: [String: TokenUsageCacheEntry] = [:]
 
     public init(rootURL: URL) {
         let resolved = rootURL.standardizedFileURL.resolvingSymlinksInPath()
@@ -137,7 +199,8 @@ public actor ClaudeCodeLogReader: AgentTelemetryProvider {
             throw ClaudeCodeLogIssue.missingData
         }
 
-        let candidates = discoverSessionFiles(limit: 16)
+        let allFiles = discoverSessionFiles(limit: 500)
+        let candidates = Array(allFiles.prefix(16))
         var sessions: [ClaudeCodeSessionSnapshot] = []
         var warnings = 0
         var livePaths: Set<String> = []
@@ -168,9 +231,16 @@ public actor ClaudeCodeLogReader: AgentTelemetryProvider {
         }
         fileCache = fileCache.filter { livePaths.contains($0.key) }
 
+        let dailyTokenUsage = try scanAllSessionDailyTokens(files: allFiles)
+
         sessions.sort { ($0.lastActivityAt ?? .distantPast) > ($1.lastActivityAt ?? .distantPast) }
         if sessions.count > 24 { sessions = Array(sessions.prefix(24)) }
-        return ClaudeCodeMonitorSnapshot(sessions: sessions, scannedAt: now, warnings: warnings)
+        return ClaudeCodeMonitorSnapshot(
+            sessions: sessions,
+            scannedAt: now,
+            warnings: warnings,
+            dailyTokenUsage: dailyTokenUsage
+        )
     }
 
     private func discoverSessionFiles(limit: Int) -> [(url: URL, projectFolder: String, modified: Date)] {
@@ -180,21 +250,240 @@ public actor ClaudeCodeLogReader: AgentTelemetryProvider {
             return []
         }
         var files: [(url: URL, projectFolder: String, modified: Date)] = []
+
+        func collectJSONL(in directory: URL, projectFolder: String, depth: Int) {
+            guard depth <= 3,
+                  let children = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys) else {
+                return
+            }
+            for item in children {
+                guard !isLink(item), allowed(item),
+                      let values = try? item.resourceValues(forKeys: Set(keys)) else { continue }
+                if values.isDirectory == true {
+                    collectJSONL(in: item, projectFolder: projectFolder, depth: depth + 1)
+                } else if item.pathExtension == "jsonl" {
+                    let mod = values.contentModificationDate ?? .distantPast
+                    files.append((item, projectFolder, mod))
+                }
+            }
+        }
+
         for dir in projectDirs {
             guard !isLink(dir), allowed(dir),
                   let values = try? dir.resourceValues(forKeys: Set(keys)),
                   values.isDirectory == true else { continue }
-            guard let children = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys) else { continue }
-            for file in children where file.pathExtension == "jsonl" {
-                guard !isLink(file), allowed(file),
-                      let fValues = try? file.resourceValues(forKeys: Set(keys)),
-                      fValues.isDirectory != true else { continue }
-                let mod = fValues.contentModificationDate ?? .distantPast
-                files.append((file, dir.lastPathComponent, mod))
-            }
+            collectJSONL(in: dir, projectFolder: dir.lastPathComponent, depth: 1)
         }
         files.sort { $0.modified > $1.modified }
         return Array(files.prefix(limit))
+    }
+
+    private func scanAllSessionDailyTokens(
+        files: [(url: URL, projectFolder: String, modified: Date)]
+    ) throws -> [ClaudeCodeDailyTokenUsage] {
+        let fm = FileManager.default
+        let cal = DateCodec.gregorianCalendar(.current)
+        var combined: [String: DailyTokenAccum] = [:]
+        var activeKeys: Set<String> = []
+
+        for item in files {
+            try Task.checkCancellation()
+            let key = item.url.path
+            activeKeys.insert(key)
+            guard let attrs = try? fm.attributesOfItem(atPath: key),
+                  let size = (attrs[.size] as? NSNumber)?.uint64Value,
+                  size > 0, size <= maxTokenScanBytes else {
+                continue
+            }
+            let mod = attrs[.modificationDate] as? Date
+            let fileNumber = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value
+            let perDay: [String: DailyTokenAccum]
+            if let fileNumber,
+               let cached = tokenUsageCache[key],
+               cached.fileNumber == fileNumber,
+               cached.size == size,
+               cached.modified == mod {
+                perDay = cached.perDay
+            } else {
+                let parsed = parseSessionDailyTokens(
+                    at: item.url,
+                    fallbackDate: mod ?? item.modified,
+                    calendar: cal
+                )
+                tokenUsageCache[key] = TokenUsageCacheEntry(
+                    fileNumber: fileNumber,
+                    size: size,
+                    modified: mod,
+                    perDay: parsed
+                )
+                perDay = parsed
+            }
+
+            for (day, bucket) in perDay {
+                var acc = combined[day] ?? DailyTokenAccum()
+                acc.inputTokens += bucket.inputTokens
+                acc.cacheCreationTokens += bucket.cacheCreationTokens
+                acc.cacheReadTokens += bucket.cacheReadTokens
+                acc.outputTokens += bucket.outputTokens
+                acc.requests += bucket.requests
+                if let ts = bucket.lastActivityAt,
+                   acc.lastActivityAt == nil || ts >= acc.lastActivityAt! {
+                    acc.lastActivityAt = ts
+                    if let m = bucket.model, !m.isEmpty { acc.model = m }
+                } else if acc.model == nil, let m = bucket.model, !m.isEmpty {
+                    acc.model = m
+                }
+                combined[day] = acc
+            }
+        }
+        tokenUsageCache = tokenUsageCache.filter { activeKeys.contains($0.key) }
+
+        return combined.map { day, acc in
+            ClaudeCodeDailyTokenUsage(
+                date: day,
+                model: acc.model,
+                inputTokens: acc.inputTokens,
+                cacheCreationTokens: acc.cacheCreationTokens,
+                cacheReadTokens: acc.cacheReadTokens,
+                outputTokens: acc.outputTokens,
+                requests: acc.requests,
+                lastActivityAt: acc.lastActivityAt
+            )
+        }
+        .filter { $0.effectiveTotalTokens > 0 }
+        .sorted { $0.date < $1.date }
+    }
+
+    private func parseSessionDailyTokens(
+        at url: URL,
+        fallbackDate: Date,
+        calendar: Calendar
+    ) -> [String: DailyTokenAccum] {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return [:] }
+        defer { try? handle.close() }
+
+        struct DedupEntry {
+            let day: String
+            let model: String?
+            let stamp: Date
+            let inputTokens: Int64
+            let cacheCreationTokens: Int64
+            let cacheReadTokens: Int64
+            let outputTokens: Int64
+
+            var total: Int64 {
+                inputTokens + cacheCreationTokens + cacheReadTokens + outputTokens
+            }
+        }
+
+        let usageMarker = Data("\"usage\"".utf8)
+        let assistantMarker = Data("\"assistant\"".utf8)
+        let chunkSize = 262_144
+        var buffer = Data()
+        var lineIndex = 0
+        var deduplicated: [String: DedupEntry] = [:]
+
+        func processLine(_ segment: Data) {
+            lineIndex += 1
+            guard !segment.isEmpty,
+                  segment.count <= maxLineBytes * 4,
+                  segment.range(of: usageMarker) != nil,
+                  segment.range(of: assistantMarker) != nil,
+                  let obj = try? JSONSerialization.jsonObject(with: segment) as? [String: Any],
+                  (obj["type"] as? String) == "assistant",
+                  let message = obj["message"] as? [String: Any],
+                  let usage = message["usage"] as? [String: Any] else {
+                return
+            }
+
+            let input = Self.nonNegativeInt64(usage["input_tokens"])
+            let cacheCreate = Self.nonNegativeInt64(usage["cache_creation_input_tokens"])
+            let cacheRead = Self.nonNegativeInt64(usage["cache_read_input_tokens"])
+            let output = Self.nonNegativeInt64(usage["output_tokens"])
+            guard input > 0 || cacheCreate > 0 || cacheRead > 0 || output > 0 else { return }
+
+            let stamp = (obj["timestamp"] as? String).flatMap(AntigravityLogReader.parseTimestamp) ?? fallbackDate
+            let day = DateCodec.day(stamp, calendar: calendar)
+            let rawModel = (message["model"] as? String) ?? (obj["requestedModel"] as? String)
+            let model = rawModel?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            // Claude Code writes multiple streaming JSONL lines per API response carrying repeated message.usage.
+            // Deduplicate by message.id (or requestId) so token volume is never inflated 3x-5x.
+            let msgID = (message["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let reqID = (obj["requestId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let dedupKey: String
+            if let msgID, !msgID.isEmpty {
+                dedupKey = "msg:\(msgID)"
+            } else if let reqID, !reqID.isEmpty {
+                dedupKey = "req:\(reqID)"
+            } else {
+                dedupKey = "line:\(lineIndex)"
+            }
+
+            let entry = DedupEntry(
+                day: day,
+                model: (model?.isEmpty == false) ? model : nil,
+                stamp: stamp,
+                inputTokens: input,
+                cacheCreationTokens: cacheCreate,
+                cacheReadTokens: cacheRead,
+                outputTokens: output
+            )
+            if let existing = deduplicated[dedupKey] {
+                if entry.total >= existing.total {
+                    deduplicated[dedupKey] = entry
+                }
+            } else {
+                deduplicated[dedupKey] = entry
+            }
+        }
+
+        while true {
+            let chunk = (try? handle.read(upToCount: chunkSize)) ?? Data()
+            if chunk.isEmpty { break }
+            buffer.append(chunk)
+            var searchStart = buffer.startIndex
+            while let newlineIdx = buffer[searchStart...].firstIndex(of: 10) {
+                let lineData = Data(buffer[searchStart..<newlineIdx])
+                processLine(lineData)
+                searchStart = buffer.index(after: newlineIdx)
+            }
+            if searchStart > buffer.startIndex {
+                buffer.removeSubrange(buffer.startIndex..<searchStart)
+            }
+            if buffer.count > maxLineBytes * 8 {
+                buffer.removeAll(keepingCapacity: false)
+            }
+        }
+        if !buffer.isEmpty {
+            processLine(buffer)
+        }
+
+        var perDay: [String: DailyTokenAccum] = [:]
+        for entry in deduplicated.values {
+            var acc = perDay[entry.day] ?? DailyTokenAccum()
+            acc.inputTokens += entry.inputTokens
+            acc.cacheCreationTokens += entry.cacheCreationTokens
+            acc.cacheReadTokens += entry.cacheReadTokens
+            acc.outputTokens += entry.outputTokens
+            acc.requests += 1
+            if acc.lastActivityAt == nil || entry.stamp >= acc.lastActivityAt! {
+                acc.lastActivityAt = entry.stamp
+                if let m = entry.model { acc.model = m }
+            } else if acc.model == nil, let m = entry.model {
+                acc.model = m
+            }
+            perDay[entry.day] = acc
+        }
+        return perDay
+    }
+
+    private static func nonNegativeInt64(_ raw: Any?) -> Int64 {
+        if let v = raw as? Int64 { return max(0, v) }
+        if let v = raw as? Int { return max(0, Int64(v)) }
+        if let v = raw as? Double, v.isFinite { return max(0, Int64(v.rounded())) }
+        if let v = raw as? NSNumber { return max(0, v.int64Value) }
+        return 0
     }
 
     private func parseSessionFile(at url: URL, projectFolderName: String, now: Date) -> ClaudeCodeSessionSnapshot? {

@@ -55,10 +55,11 @@ final class ClaudeCodeMonitorStore {
                     return (FileManager.default.fileExists(atPath: projects.path, isDirectory: &isDir) && isDir.boolValue) ? url : nil
                 }
                 guard let home = CodexMonitorStore.userHomeDirectory() else { return nil }
-                let root = home.appendingPathComponent(".claude", isDirectory: true)
-                let projects = root.appendingPathComponent("projects", isDirectory: true)
+                let projects = home
+                    .appendingPathComponent(".claude", isDirectory: true)
+                    .appendingPathComponent("projects", isDirectory: true)
                 var isDir: ObjCBool = false
-                return (FileManager.default.fileExists(atPath: projects.path, isDirectory: &isDir) && isDir.boolValue) ? root : nil
+                return (FileManager.default.fileExists(atPath: projects.path, isDirectory: &isDir) && isDir.boolValue) ? projects : nil
             }.value
         }
         engine = LocalDirectoryMonitorEngine(

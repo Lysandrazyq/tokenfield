@@ -529,4 +529,87 @@ final class GitHubCardTests: XCTestCase {
         XCTAssertGreaterThan(merged[1].estimatedCostUSD ?? 0, 0)
         XCTAssertEqual(bundle.summary.cumulativeTokens, 138_720_000)
     }
+
+    func testAggregateIncludesClaudeCodeAndGeminiCLIDailyTokensWithPricing() throws {
+        let cal = shanghaiCalendar
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 19, minute: 30))!
+
+        let claudeSnap = ClaudeCodeMonitorSnapshot(
+            sessions: [],
+            scannedAt: now,
+            warnings: 0,
+            dailyTokenUsage: [
+                ClaudeCodeDailyTokenUsage(
+                    date: "2026-12-06",
+                    model: "claude-sonnet-4-5",
+                    inputTokens: 100_000,
+                    cacheCreationTokens: 200_000,
+                    cacheReadTokens: 1_500_000,
+                    outputTokens: 50_000,
+                    requests: 18,
+                    lastActivityAt: now
+                ),
+                ClaudeCodeDailyTokenUsage(
+                    date: "2026-12-07",
+                    model: "claude-sonnet-4-5",
+                    inputTokens: 50_000,
+                    cacheCreationTokens: 0,
+                    cacheReadTokens: 500_000,
+                    outputTokens: 20_000,
+                    requests: 9,
+                    lastActivityAt: now
+                )
+            ]
+        )
+
+        let geminiSnap = ExternalAgentMonitorSnapshot(
+            source: .geminiCLI,
+            sessions: [],
+            lastUpdatedAt: now,
+            dailyTokenUsage: [
+                ExternalAgentDailyTokenUsage(
+                    date: "2026-12-07",
+                    model: "gemini-2.5-pro",
+                    inputTokens: 400_000,
+                    cachedTokens: 250_000,
+                    outputTokens: 30_000,
+                    thoughtsTokens: 20_000,
+                    toolTokens: 0,
+                    totalTokens: 450_000,
+                    requests: 14,
+                    lastActivityAt: now
+                )
+            ]
+        )
+
+        let input = GitHubCardAggregationInput(
+            codexSnapshot: nil,
+            antigravitySnapshot: nil,
+            claudeCodeSnapshot: claudeSnap,
+            geminiCLISnapshot: geminiSnap,
+            cursorSnapshot: nil,
+            accounts: [],
+            usages: [],
+            catalog: .bundled,
+            settings: AppSettings(usdRate: 7.1, displayCurrency: .usd)
+        )
+
+        let records = GitHubCardAggregator.aggregate(input: input, now: now, calendar: cal)
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(records[0].date, "2026-12-06")
+        XCTAssertEqual(records[0].claudeCode, 1_850_000)
+        XCTAssertEqual(records[0].geminiCLI, 0)
+        XCTAssertGreaterThan(records[0].estimatedCostUSD ?? 0, 0)
+
+        XCTAssertEqual(records[1].date, "2026-12-07")
+        XCTAssertEqual(records[1].claudeCode, 570_000)
+        XCTAssertEqual(records[1].geminiCLI, 450_000)
+        XCTAssertEqual(records[1].total, 1_020_000)
+        XCTAssertGreaterThan(records[1].estimatedCostUSD ?? 0, 0)
+
+        let summary = GitHubCardAggregator.summarize(records: records, settings: input.settings, now: now, calendar: cal)
+        XCTAssertEqual(summary.cumulativeTokens, 2_870_000)
+        XCTAssertEqual(summary.todayTokens, 1_020_000)
+        XCTAssertNotNil(summary.equivalentAPIValue)
+    }
 }

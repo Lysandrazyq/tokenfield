@@ -235,6 +235,102 @@ final class ClaudeCodeTelemetryTests: XCTestCase {
         XCTAssertEqual(progress.latestActivityDetail, "Run integration checks")
     }
 
+    func testClaudeCodeDailyTokenScanDeduplicatesStreamingLinesAndIncludesSubagents() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("claude-daily-tokens-\(UUID().uuidString)", isDirectory: true)
+        let projectDir = root
+            .appendingPathComponent("projects/-Users-dev-App", isDirectory: true)
+        let subagentDir = projectDir
+            .appendingPathComponent("sess-main/subagents", isDirectory: true)
+        try FileManager.default.createDirectory(at: subagentDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let iso = ISO8601DateFormatter()
+        let ts = iso.string(from: now)
+        let expectedDay = DateCodec.day(now, calendar: DateCodec.gregorianCalendar(.current))
+
+        // Three streaming chunks sharing the same message.id must count only once (highest/final usage).
+        let mainLines = [
+            #"{"type":"assistant","sessionId":"sess-main","requestId":"req-1","timestamp":"\#(ts)","message":{"id":"msg_dup_1","model":"claude-sonnet-4-5","usage":{"input_tokens":1000,"cache_creation_input_tokens":2000,"cache_read_input_tokens":50000,"output_tokens":120},"content":[{"type":"thinking","thinking":"secret"}]}}"#,
+            #"{"type":"assistant","sessionId":"sess-main","requestId":"req-1","timestamp":"\#(ts)","message":{"id":"msg_dup_1","model":"claude-sonnet-4-5","usage":{"input_tokens":1000,"cache_creation_input_tokens":2000,"cache_read_input_tokens":50000,"output_tokens":450},"content":[{"type":"text","text":"secret"}]}}"#,
+            #"{"type":"assistant","sessionId":"sess-main","requestId":"req-1","timestamp":"\#(ts)","message":{"id":"msg_dup_1","model":"claude-sonnet-4-5","usage":{"input_tokens":1000,"cache_creation_input_tokens":2000,"cache_read_input_tokens":50000,"output_tokens":450},"content":[{"type":"tool_use","id":"tu-1","name":"Read","input":{}}]}}"#
+        ].joined(separator: "\n") + "\n"
+        try mainLines.write(to: projectDir.appendingPathComponent("sess-main.jsonl"), atomically: true, encoding: .utf8)
+
+        let subLine = #"{"type":"assistant","sessionId":"sess-sub","requestId":"req-2","timestamp":"\#(ts)","message":{"id":"msg_sub_1","model":"claude-sonnet-4-5","usage":{"input_tokens":500,"cache_creation_input_tokens":0,"cache_read_input_tokens":10000,"output_tokens":200},"content":[{"type":"text","text":"ok"}]}}"# + "\n"
+        try subLine.write(to: subagentDir.appendingPathComponent("agent-1.jsonl"), atomically: true, encoding: .utf8)
+
+        let reader = ClaudeCodeLogReader(rootURL: root)
+        let snapshot = try await reader.refresh(now: now)
+        XCTAssertEqual(snapshot.dailyTokenUsage.count, 1)
+        let dayUsage = try XCTUnwrap(snapshot.dailyTokenUsage.first)
+        XCTAssertEqual(dayUsage.date, expectedDay)
+        XCTAssertEqual(dayUsage.model, "claude-sonnet-4-5")
+        XCTAssertEqual(dayUsage.requests, 2)
+        XCTAssertEqual(dayUsage.inputTokens, 1_500)
+        XCTAssertEqual(dayUsage.cacheCreationTokens, 2_000)
+        XCTAssertEqual(dayUsage.cacheReadTokens, 60_000)
+        XCTAssertEqual(dayUsage.outputTokens, 650)
+        XCTAssertEqual(dayUsage.effectiveTotalTokens, 64_150)
+    }
+
+    func testGeminiCLIDailyTokenScanParsesMessagesAndCachesCleanly() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gemini-daily-tokens-\(UUID().uuidString)", isDirectory: true)
+        let chatsDir = root
+            .appendingPathComponent("tmp/proj-hash-1/chats", isDirectory: true)
+        try FileManager.default.createDirectory(at: chatsDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let iso = ISO8601DateFormatter()
+        let ts = iso.string(from: now)
+        let expectedDay = DateCodec.day(now, calendar: DateCodec.gregorianCalendar(.current))
+
+        let sessionJSON = """
+        {
+          "sessionId": "gem-1",
+          "startTime": "\(ts)",
+          "lastUpdated": "\(ts)",
+          "messages": [
+            { "type": "user", "timestamp": "\(ts)", "content": "SECRET_PROMPT" },
+            {
+              "type": "gemini",
+              "timestamp": "\(ts)",
+              "model": "gemini-2.5-pro",
+              "content": "SECRET_REPLY",
+              "tokens": { "input": 13060, "output": 200, "cached": 8000, "thoughts": 65, "tool": 5, "total": 13330 }
+            },
+            {
+              "type": "gemini",
+              "timestamp": "\(ts)",
+              "model": "gemini-2.5-pro",
+              "tokens": { "input": 2000, "output": 100, "cached": 1000, "thoughts": 0, "tool": 0, "total": 2100 }
+            }
+          ]
+        }
+        """
+        try sessionJSON.write(to: chatsDir.appendingPathComponent("session-2026-12-07.json"), atomically: true, encoding: .utf8)
+
+        let reader = GeminiCLILogReader(rootURL: root)
+        let snap1 = try await reader.refresh(now: now)
+        XCTAssertEqual(snap1.dailyTokenUsage.count, 1)
+        let dayUsage = try XCTUnwrap(snap1.dailyTokenUsage.first)
+        XCTAssertEqual(dayUsage.date, expectedDay)
+        XCTAssertEqual(dayUsage.model, "gemini-2.5-pro")
+        XCTAssertEqual(dayUsage.requests, 2)
+        XCTAssertEqual(dayUsage.inputTokens, 15_060)
+        XCTAssertEqual(dayUsage.cachedTokens, 9_000)
+        XCTAssertEqual(dayUsage.outputTokens, 300)
+        XCTAssertEqual(dayUsage.thoughtsTokens, 65)
+        XCTAssertEqual(dayUsage.toolTokens, 5)
+        XCTAssertEqual(dayUsage.effectiveTotalTokens, 15_430)
+
+        let snap2 = try await reader.refresh(now: now)
+        XCTAssertEqual(snap2.dailyTokenUsage, snap1.dailyTokenUsage)
+    }
+
     func testFormatElapsedDurationProducesConciseChineseLabels() {
         let base = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(

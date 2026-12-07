@@ -1,5 +1,16 @@
 # 更新日志 · Changelog
 
+## v1.1.0（Build 8）— 2026-12-07
+
+### 新增与增强
+
+- **Claude Code 与 Gemini CLI 本地日志全量 Token 自动统计（四源全自动）**：
+  - `ClaudeCodeLogReader` 现支持带文件指纹缓存的流式全量扫描 `~/.claude/projects/`（含子代理日志），按 `message.id` / `requestId` 去重避免流式多行重复累计，按本地时区日界精准汇总 `input` / `cache_creation` / `cache_read` / `output` Token 并自动计入等价 API 价值。
+  - `GeminiCLILogReader` 现支持增量扫描 `~/.gemini/tmp/*/chats/*.json`，提取每轮 `input` / `cached` / `output` / `thoughts` / `tool` Token 与模型名，自动汇入 GitHub 主页每日双卡片与多设备 JSONL 账本。
+  - macOS App Sandbox 精确增补 `/.claude/projects/` 与 `/.gemini/tmp/` 只读放行（绝不访问认证、凭据或配置文件），安装后即可自动发现，无需手动配置目录。
+- **支持 Homebrew Cask 一行安装**：
+  - 发布官方 Homebrew Tap（`Lysandrazyq/homebrew-tap`），macOS 开发者可直接通过 `brew install --cask lysandrazyq/tap/tokenfield` 一键安装与更新。
+
 ## v1.0.1（Build 7）— 2026-12-07
 
 ### 新增与修复
