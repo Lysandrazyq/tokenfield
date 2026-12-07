@@ -106,6 +106,8 @@ Requires **Apple Silicon (`arm64`)** and **macOS 14+**.
 brew install --cask lysandrazyq/tap/tokenfield
 ```
 
+> On Homebrew 7+, if prompted about an untrusted third-party tap, run `brew trust lysandrazyq/tap` once first.
+
 To upgrade later:
 
 ```bash

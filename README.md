@@ -107,6 +107,8 @@
 brew install --cask lysandrazyq/tap/tokenfield
 ```
 
+> 如使用 Homebrew 7+ 且提示首次信任第三方 Tap，先执行一次 `brew trust lysandrazyq/tap` 即可。
+
 后续升级直接执行：
 
 ```bash
