@@ -1,0 +1,80 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.97255,0.98039,0.99216,1.00000",
+      "srgb:0.90588,0.92941,0.96078,1.00000"
+    ]
+  },
+  "fill-specializations": [
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.11765,0.12941,0.15686,1.00000",
+          "srgb:0.05490,0.06275,0.08235,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Prism Lens",
+      "specular": true,
+      "blur-material": 0.45,
+      "layers": [
+        {
+          "image-name": "03-PrismCore.svg",
+          "name": "Prism Core"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.26
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.56
+      }
+    },
+    {
+      "name": "Dual Quota Arcs",
+      "specular": true,
+      "blur-material": 0.28,
+      "layers": [
+        {
+          "image-name": "02-DualArcs.svg",
+          "name": "Dual Quota Arcs"
+        }
+      ],
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.36
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.48
+      }
+    },
+    {
+      "name": "Quota Track",
+      "specular": true,
+      "layers": [
+        {
+          "image-name": "01-QuotaTrack.svg",
+          "name": "Quota Track"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.18
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.42
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

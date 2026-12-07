@@ -1,0 +1,780 @@
+import SwiftUI
+
+/// Tokenfield Continuum — Apple HIG (macOS Sequoia / Liquid Glass) spring motion + semantic surface system.
+/// Built on WWDC "Animate with Springs" duration/bounce physics: zero-dizziness page transitions,
+/// gliding matchedGeometry selection, zero-overshoot gauge arcs, and strict Reduce Motion degradation.
+enum TokenfieldMotion {
+    static let pageSpring = Animation.spring(duration: 0.28, bounce: 0.04)
+    static let selectionSpring = Animation.spring(duration: 0.28, bounce: 0.08)
+    static let islandSpring = Animation.spring(duration: 0.34, bounce: 0.14)
+    static let interactiveSpring = Animation.snappy(duration: 0.20, extraBounce: 0.0)
+    static let meterSpring = Animation.smooth(duration: 0.48, extraBounce: 0.0)
+    static let panelSpring = Animation.spring(duration: 0.30, bounce: 0.04)
+    static let snappySpring = Animation.snappy(duration: 0.20, extraBounce: 0.0)
+    static let gentleFade = Animation.easeOut(duration: 0.16)
+
+    static func page(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? gentleFade : pageSpring
+    }
+
+    static func selection(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? gentleFade : selectionSpring
+    }
+
+    static func interactive(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : interactiveSpring
+    }
+
+    static func meter(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : meterSpring
+    }
+
+    static func island(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? gentleFade : islandSpring
+    }
+
+    static func panel(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? gentleFade : panelSpring
+    }
+
+    /// Crisp Apple macOS System Settings-style directional transition: silky opacity + subtle 6pt glide, zero scale wobble.
+    static func stageTransition(forward: Bool, reduceMotion: Bool) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let enterY: CGFloat = forward ? 6 : -6
+        let exitY: CGFloat = forward ? -4 : 4
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: enterY)),
+            removal: .opacity.combined(with: .offset(y: exitY))
+        )
+    }
+
+    /// Horizontal sliding continuity for sub-panes (e.g. 实时进度 ↔ 额度趋势).
+    static func paneTransition(forward: Bool, reduceMotion: Bool) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let enterX: CGFloat = forward ? 10 : -10
+        let exitX: CGFloat = forward ? -8 : 8
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(x: enterX)),
+            removal: .opacity.combined(with: .offset(x: exitX))
+        )
+    }
+}
+
+// MARK: - Full macOS 26/27 Liquid Glass Surface System (System-Regulated)
+
+struct ContinuumGlassModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var clear: Bool = false
+    var interactive: Bool = false
+    var tint: Color? = nil
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var isOffscreenSnapshot: Bool {
+        #if DEBUG && os(macOS)
+        return ProcessInfo.processInfo.environment["TOKENFIELD_SNAPSHOT_FILE"] != nil
+        #else
+        return false
+        #endif
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isOffscreenSnapshot {
+            content
+                .background((tint ?? Color.white.opacity(scheme == .dark ? 0.10 : 0.86)), in: shape)
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(scheme == .dark ? 0.22 : 0.90),
+                                Color.primary.opacity(scheme == .dark ? 0.14 : 0.11)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.9
+                    )
+                    .allowsHitTesting(false)
+                )
+                .shadow(color: Color.black.opacity(scheme == .dark ? 0.22 : 0.045), radius: 8, y: 3)
+        } else if reduceTransparency {
+            content
+                .background(
+                    (tint ?? Color.nativeCardBackground),
+                    in: shape
+                )
+                .overlay(
+                    shape.strokeBorder(
+                        Color.primary.opacity(contrast == .increased ? 0.34 : 0.16),
+                        lineWidth: contrast == .increased ? 1.25 : 0.9
+                    )
+                    .allowsHitTesting(false)
+                )
+        } else if #available(macOS 26.0, iOS 26.0, *) {
+            content
+                .glassEffect(resolvedGlass, in: shape)
+                .overlay {
+                    if contrast == .increased {
+                        shape.strokeBorder(Color.primary.opacity(0.32), lineWidth: 1.2)
+                            .allowsHitTesting(false)
+                    }
+                }
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .background {
+                    if let tint {
+                        shape.fill(tint.opacity(0.16))
+                    }
+                }
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(scheme == .dark ? 0.20 : 0.58),
+                                Color.primary.opacity(scheme == .dark ? 0.08 : 0.09)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: contrast == .increased ? 1.25 : 0.8
+                    )
+                    .allowsHitTesting(false)
+                )
+        }
+    }
+
+    @available(macOS 26.0, iOS 26.0, *)
+    private var resolvedGlass: Glass {
+        var base: Glass = clear ? .clear : .regular
+        if let tint {
+            base = base.tint(tint)
+        }
+        if interactive {
+            base = base.interactive()
+        }
+        return base
+    }
+}
+
+extension View {
+    func continuumGlass<S: InsettableShape>(
+        in shape: S,
+        clear: Bool = false,
+        interactive: Bool = false,
+        tint: Color? = nil
+    ) -> some View {
+        modifier(ContinuumGlassModifier(shape: shape, clear: clear, interactive: interactive, tint: tint))
+    }
+}
+
+struct ContinuumGlassCluster<Content: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if #available(macOS 26.0, iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                HStack(spacing: spacing) { content() }
+            }
+        } else {
+            HStack(spacing: spacing) { content() }
+        }
+    }
+}
+
+// MARK: - Unified Page Spine (One Continuous Track Across Every Screen)
+
+struct ContinuumPageShell<Trailing: View, Content: View>: View {
+    let eyebrow: String
+    let title: String
+    var subtitle: String? = nil
+    var maximumWidth: CGFloat = 1120
+    @ViewBuilder var trailing: () -> Trailing
+    @ViewBuilder var content: (CGFloat) -> Content
+
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(
+        eyebrow: String = "",
+        title: String,
+        subtitle: String? = nil,
+        maximumWidth: CGFloat = 1120,
+        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() },
+        @ViewBuilder content: @escaping (CGFloat) -> Content
+    ) {
+        self.eyebrow = eyebrow
+        self.title = title
+        self.subtitle = subtitle
+        self.maximumWidth = maximumWidth
+        self.trailing = trailing
+        self.content = content
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            #if os(macOS)
+            let margin: CGFloat = 28
+            #else
+            let margin: CGFloat = NativeLayoutMetrics.pageInset
+            #endif
+            let width = max(0, min(maximumWidth, geometry.size.width - margin * 2))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
+                    content(width)
+                }
+                .frame(maxWidth: maximumWidth, alignment: .leading)
+                .padding(.horizontal, margin)
+                .padding(.top, 16)
+                .padding(.bottom, 36)
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+            .nativeScrollDismissesKeyboard()
+        }
+        .background {
+            #if os(macOS)
+            Color.clear
+            #else
+            ContinuumCanvasBackdrop()
+            #endif
+        }
+    }
+
+    private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                headerCopy
+                Spacer(minLength: 16)
+                ContinuumGlassCluster(spacing: 8) {
+                    trailing()
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                headerCopy
+                ContinuumGlassCluster(spacing: 8) {
+                    trailing()
+                }
+            }
+        }
+    }
+
+    private var headerCopy: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(LocalizedStringKey(title))
+                .font(.system(size: 24, weight: .bold, design: .default))
+                .tracking(-0.35)
+                .foregroundStyle(.primary)
+            if let subtitle {
+                Text(AppLocalization.localize(subtitle))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Anti-AI-Slop Craft Primitives (Hairline Metric Strip & Calm Status Dot)
+
+struct CraftMetricItem: Identifiable {
+    let id: String
+    let label: String
+    let value: String
+    var detail: String? = nil
+    var tone: Color = .primary
+
+    init(_ label: String, value: String, detail: String? = nil, tone: Color = .primary) {
+        self.id = label
+        self.label = label
+        self.value = value
+        self.detail = detail
+        self.tone = tone
+    }
+}
+
+/// Hairline-separated horizontal metric strip with strict tabular figures and zero nested card-in-card clutter.
+struct CraftMetricStrip: View {
+    let items: [CraftMetricItem]
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    Rectangle()
+                        .fill(BrandPalette.hairline(increasedContrast: contrast == .increased))
+                        .frame(width: 1)
+                        .padding(.vertical, 2)
+                        .padding(.horizontal, 14)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(AppLocalization.localize(item.label))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text(AppLocalization.localize(item.value))
+                        .font(.system(size: 18, weight: .semibold, design: .default))
+                        .monospacedDigit()
+                        .foregroundStyle(item.tone)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if let detail = item.detail, !detail.isEmpty {
+                        Text(AppLocalization.localize(detail))
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// Quiet inline status indicator (6pt dot + 12pt medium label) replacing loud tinted capsules.
+/// Supports subtle GPU-accelerated pulse for live telemetry states (honoring Reduce Motion).
+struct CraftStatusDotLabel: View {
+    let text: String
+    let color: Color
+    var pulsing: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ZStack {
+                if pulsing && !reduceMotion {
+                    Circle()
+                        .fill(color.opacity(0.24))
+                        .frame(width: 11, height: 11)
+                }
+                Image(systemName: "circle.fill")
+                    .font(.system(size: 6))
+                    .foregroundStyle(color)
+                    .symbolEffect(.pulse.byLayer, options: .repeating, isActive: pulsing && !reduceMotion)
+            }
+            .frame(width: 11, height: 11)
+            Text(LocalizedStringKey(text))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Structured skeletal shimmer bar aligned with DESIGN.md loading state rules (honors Reduce Motion).
+struct CraftSkeletonBar: View {
+    var height: CGFloat = 12
+    var cornerRadius: CGFloat = 6
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shimmer = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(Color.primary.opacity(shimmer ? 0.14 : 0.07))
+            .frame(height: height)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+                    shimmer = true
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Translucent macOS 26/27 window canvas that samples system wallpaper vibrancy & adapts to Reduce Transparency.
+struct ContinuumCanvasBackdrop: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if reduceTransparency {
+            Color.nativePageBackground
+                .ignoresSafeArea()
+        } else {
+            ZStack {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                LinearGradient(
+                    colors: [
+                        BrandPalette.accent.opacity(scheme == .dark ? 0.055 : 0.04),
+                        Color.clear,
+                        BrandPalette.accent.opacity(scheme == .dark ? 0.03 : 0.02)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+            .ignoresSafeArea()
+        }
+    }
+}
+
+// MARK: - Unified Liquid Glass Surface Card (System-Regulated)
+
+struct ContinuumCard<Content: View>: View {
+    var padding: CGFloat = 20
+    var cornerRadius: CGFloat = 20
+    var interactive: Bool = false
+    @ViewBuilder var content: Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        VStack(alignment: .leading, spacing: 16) {
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(padding)
+        .continuumGlass(in: shape, interactive: interactive)
+        .scaleEffect(interactive && isHovered && !reduceMotion ? 1.003 : 1)
+        .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: isHovered)
+        #if os(macOS)
+        .onHover { hovering in
+            if interactive { isHovered = hovering }
+        }
+        #endif
+    }
+}
+
+/// Subtle scroll-linked entrance so stacked cards flow continuously as you scroll.
+struct ContinuumScrollBand: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            content.scrollTransition(.interactive, axis: .vertical) { view, phase in
+                view
+                    .opacity(phase.isIdentity ? 1.0 : 0.88)
+                    .scaleEffect(phase.isIdentity ? 1.0 : 0.988, anchor: .center)
+            }
+        }
+    }
+}
+
+extension View {
+    func continuumScrollBand() -> some View {
+        modifier(ContinuumScrollBand())
+    }
+}
+
+// MARK: - Interactive Gliding Segmented Pill Control
+
+struct CohesiveSegmentedBar<Option: Hashable>: View {
+    struct Item: Identifiable {
+        let value: Option
+        let title: String
+        let symbol: String?
+        var id: Option { value }
+
+        init(_ value: Option, title: String, symbol: String? = nil) {
+            self.value = value
+            self.title = title
+            self.symbol = symbol
+        }
+    }
+
+    let items: [Item]
+    @Binding var selection: Option
+    @Namespace private var highlightNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if #available(macOS 26.0, iOS 26.0, *) {
+            Picker("", selection: Binding(
+                get: { selection },
+                set: { newValue in
+                    withAnimation(TokenfieldMotion.selection(reduceMotion: reduceMotion)) {
+                        selection = newValue
+                    }
+                }
+            )) {
+                ForEach(items) { item in
+                    if let symbol = item.symbol {
+                        Label(LocalizedStringKey(item.title), systemImage: symbol)
+                            .tag(item.value)
+                    } else {
+                        Text(LocalizedStringKey(item.title))
+                            .tag(item.value)
+                    }
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            #if os(macOS)
+            .controlSize(.large)
+            #endif
+        } else {
+            legacyCapsuleBar
+        }
+    }
+
+    private var legacyCapsuleBar: some View {
+        HStack(spacing: 3) {
+            ForEach(items) { item in
+                let selected = selection == item.value
+                Button {
+                    withAnimation(TokenfieldMotion.selection(reduceMotion: reduceMotion)) {
+                        selection = item.value
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        if let symbol = item.symbol {
+                            Image(systemName: symbol)
+                                .font(.caption.weight(.semibold))
+                        }
+                        Text(LocalizedStringKey(item.title))
+                            .font(.subheadline.weight(selected ? .semibold : .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(selected ? BrandPalette.accent : Color.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .zIndex(1)
+                    .animation(.easeInOut(duration: 0.20), value: selected)
+                    .background {
+                        if selected {
+                            Capsule(style: .continuous)
+                                .fill(scheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.92))
+                                .overlay {
+                                    Capsule(style: .continuous)
+                                        .fill(BrandPalette.accent.opacity(scheme == .dark ? 0.18 : 0.10))
+                                }
+                                .overlay {
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(
+                                            BrandPalette.accent.opacity(scheme == .dark ? 0.34 : 0.24),
+                                            lineWidth: 0.75
+                                        )
+                                }
+                                .shadow(
+                                    color: Color.black.opacity(scheme == .dark ? 0.24 : 0.08),
+                                    radius: 3.5,
+                                    y: 1
+                                )
+                                .matchedGeometryEffect(id: "cohesive-segment-pill", in: highlightNamespace)
+                        }
+                    }
+                    .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            Capsule(style: .continuous)
+                .fill(Color.primary.opacity(scheme == .dark ? 0.09 : 0.055))
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.14 : 0.09), lineWidth: 0.75)
+        )
+    }
+}
+
+/// Native macOS 26/27 interactive Liquid Glass tactile pill button.
+struct ContinuumGlassButtonStyle: ButtonStyle {
+    var prominent: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 7)
+            .continuumGlass(
+                in: Capsule(style: .continuous),
+                interactive: true,
+                tint: prominent ? BrandPalette.control : nil
+            )
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1.0)
+            .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: configuration.isPressed)
+            .animation(.easeInOut(duration: 0.22), value: prominent)
+            .contentShape(Capsule(style: .continuous))
+    }
+}
+
+// MARK: - Precision Circular Ring Gauge & Live Pulse Motifs
+
+struct ContinuumRingGauge: View {
+    let progress: Double?
+    let tint: Color
+    var track: Color = Color.primary.opacity(0.10)
+    var size: CGFloat = 52
+    var lineWidth: CGFloat = 5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var clampedProgress: Double {
+        guard let progress, progress.isFinite else { return 0 }
+        return min(max(progress, 0), 1)
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(track, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+            if progress != nil {
+                Circle()
+                    .trim(from: 0, to: clampedProgress)
+                    .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(TokenfieldMotion.meter(reduceMotion: reduceMotion), value: clampedProgress)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Asymmetric dual-window ring inspired by the official Codex desktop gauge:
+/// shorter top arc (~104 deg, centered at 12 o'clock) for the 5h window,
+/// longer bottom arc (~196 deg, centered at 6 o'clock) for the 7d window — deliberately not 5:5.
+/// Both arcs fill left-to-right so remaining progress reads consistently across Codex and Antigravity.
+struct SplitQuotaArcRing: View {
+    let topProgress: Double?
+    let bottomProgress: Double?
+    let topTint: Color
+    let bottomTint: Color
+    var track: Color = Color.primary.opacity(0.11)
+    var size: CGFloat = 46
+    var lineWidth: CGFloat = 4.5
+    var centerSymbol: String? = nil
+    var centerTint: Color = Color.primary.opacity(0.24)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // 104 deg top (5h) + 30 deg gap + 196 deg bottom (7d) + 30 deg gap = 360 deg.
+    private static let topSpan: Double = 104.0 / 360.0
+    private static let bottomSpan: Double = 196.0 / 360.0
+    private static let topStartDegrees: Double = -142.0
+    private static let bottomMirrorStartDegrees: Double = -8.0
+
+    private func clamped(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return min(max(value, 0), 1)
+    }
+
+    var body: some View {
+        let top = clamped(topProgress)
+        let bottom = clamped(bottomProgress)
+
+        return ZStack {
+            // Top 5h track (left-to-right across 12 o'clock)
+            Circle()
+                .trim(from: 0, to: Self.topSpan)
+                .stroke(track, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(Self.topStartDegrees))
+
+            if let top, top > 0 {
+                Circle()
+                    .trim(from: 0, to: Self.topSpan * max(top, 0.02))
+                    .stroke(topTint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(Self.topStartDegrees))
+                    .animation(TokenfieldMotion.meter(reduceMotion: reduceMotion), value: top)
+            }
+
+            // Bottom 7d track (left-to-right across 6 o'clock via horizontal mirror)
+            Circle()
+                .trim(from: 0, to: Self.bottomSpan)
+                .stroke(track, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(Self.bottomMirrorStartDegrees))
+                .scaleEffect(x: -1, y: 1)
+
+            if let bottom, bottom > 0 {
+                Circle()
+                    .trim(from: 0, to: Self.bottomSpan * max(bottom, 0.02))
+                    .stroke(bottomTint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(Self.bottomMirrorStartDegrees))
+                    .scaleEffect(x: -1, y: 1)
+                    .animation(TokenfieldMotion.meter(reduceMotion: reduceMotion), value: bottom)
+            }
+
+            if let centerSymbol {
+                Image(systemName: centerSymbol)
+                    .font(.system(size: size * 0.28, weight: .semibold))
+                    .foregroundStyle(centerTint)
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.08, style: .continuous)
+                    .fill(centerTint)
+                    .frame(width: size * 0.24, height: size * 0.24)
+                    .rotationEffect(.degrees(45))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ContinuumPulseDot: View {
+    let color: Color
+    let active: Bool
+    var dotSize: CGFloat = 7
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if active {
+                Circle()
+                    .fill(color.opacity(0.24))
+                    .frame(width: dotSize * 2.0, height: dotSize * 2.0)
+            }
+            Image(systemName: "circle.fill")
+                .font(.system(size: dotSize))
+                .foregroundStyle(color)
+                .symbolEffect(.pulse.byLayer, options: .repeating, isActive: active && !reduceMotion)
+        }
+        .frame(width: dotSize * 2.2, height: dotSize * 2.2)
+    }
+}
+
+struct ContinuumWaveBars: View {
+    let color: Color
+    let active: Bool
+    var barHeight: CGFloat = 12
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: "waveform")
+            .font(.system(size: barHeight, weight: .semibold))
+            .foregroundStyle(color.opacity(active ? 0.96 : 0.45))
+            .symbolEffect(.bounce, value: active && !reduceMotion)
+            .frame(height: barHeight)
+    }
+}
+
+struct CohesiveInteractiveSurface: ViewModifier {
+    var cornerRadius: CGFloat = 14
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(isHovered ? 0.16 : 0), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(isHovered && !reduceMotion ? 1.003 : 1)
+            .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: isHovered)
+            #if os(macOS)
+            .onHover { isHovered = $0 }
+            #endif
+    }
+}
+
+extension View {
+    func cohesiveInteractive(cornerRadius: CGFloat = 14) -> some View {
+        modifier(CohesiveInteractiveSurface(cornerRadius: cornerRadius))
+    }
+}

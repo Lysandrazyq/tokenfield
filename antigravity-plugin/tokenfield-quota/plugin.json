@@ -1,0 +1,12 @@
+{
+  "name": "tokenfield-quota",
+  "displayName": "Tokenfield 额度桥接",
+  "version": "1.0.0",
+  "description": "将 Antigravity 当前会话与 5h/7d 窗口的真实 Token 消耗、请求数与额度进度增量同步至额度终端（Tokenfield）菜单栏与状态栏提醒模块，纯本地脱敏运行。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "立即同步当前 Antigravity 额度消耗到额度终端",
+    "查看当前 Antigravity 会话与今日 Token 消耗摘要",
+    "检查 Tokenfield 额度桥接插件的同步状态"
+  ]
+}

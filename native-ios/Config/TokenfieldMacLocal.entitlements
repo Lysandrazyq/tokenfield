@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
+	<key>com.apple.security.temporary-exception.shared-preference.read-write</key>
+	<array>
+		<string>space.lysandra.quotakeeper.widget-shared</string>
+	</array>
+	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+	<array>
+		<string>com.apple.sessionservices</string>
+	</array>
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
+	<array>
+		<string>/Library/LaunchAgents/space.lysandra.quotakeeper.capsule.plist</string>
+	</array>
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+	<array>
+		<string>/.codex/sessions/</string>
+		<string>/.codex/session_index.jsonl</string>
+		<string>/.gemini/antigravity/conversation_summaries.db</string>
+		<string>/.gemini/antigravity/conversation_summaries.db-wal</string>
+		<string>/.gemini/antigravity/conversation_summaries.db-shm</string>
+		<string>/.gemini/antigravity/brain/</string>
+		<string>/.gemini/antigravity/plugin_data/tokenfield-quota/</string>
+		<string>/.gitconfig</string>
+		<string>/.config/git/</string>
+		<string>/.config/gh/</string>
+		<string>/.ssh/</string>
+	</array>
+	<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+	<array>
+		<string>/opt/homebrew/</string>
+		<string>/usr/local/</string>
+	</array>
+</dict>
+</plist>

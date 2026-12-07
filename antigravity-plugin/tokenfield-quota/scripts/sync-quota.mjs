@@ -1,0 +1,402 @@
+#!/usr/bin/env node
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+
+const PLUGIN_VERSION = '1.0.0';
+const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_TRANSCRIPT_SCAN = 48;
+
+function emptyBucket() {
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    totalTokens: 0,
+    requests: 0
+  };
+}
+
+function addEntryToBucket(bucket, entry) {
+  bucket.inputTokens += entry.inputTokens;
+  bucket.outputTokens += entry.outputTokens;
+  bucket.cacheReadTokens += entry.cacheReadTokens;
+  bucket.totalTokens += entry.inputTokens + entry.outputTokens;
+  bucket.requests += 1;
+}
+
+function readStdinJson() {
+  if (process.stdin.isTTY) return {};
+  try {
+    const raw = readFileSync(0, 'utf8').trim();
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function atomicWriteJson(filePath, payload) {
+  const dir = dirname(filePath);
+  mkdirSync(dir, { recursive: true });
+  const tmpPath = join(dir, `.${Date.now()}-${process.pid}.tmp`);
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    renameSync(tmpPath, filePath);
+  } catch (err) {
+    try { unlinkSync(tmpPath); } catch {}
+    throw err;
+  }
+}
+
+function resolveAppDataDir(stdinPayload) {
+  if (process.env.TOKENFIELD_AGY_APP_DATA_DIR) {
+    return resolve(process.env.TOKENFIELD_AGY_APP_DATA_DIR);
+  }
+  const transcriptPath = typeof stdinPayload.transcriptPath === 'string' ? stdinPayload.transcriptPath : '';
+  if (transcriptPath) {
+    const marker = '/brain/';
+    const idx = transcriptPath.indexOf(marker);
+    if (idx > 0) return transcriptPath.slice(0, idx);
+  }
+  const pluginData = process.env.PLUGIN_DATA || '';
+  if (pluginData) {
+    const marker = '/plugin_data/';
+    const idx = pluginData.indexOf(marker);
+    if (idx > 0) return pluginData.slice(0, idx);
+  }
+  return join(homedir(), '.gemini', 'antigravity');
+}
+
+function resolvePluginDataDir(appDataDir) {
+  if (process.env.PLUGIN_DATA && process.env.PLUGIN_DATA.trim()) {
+    return resolve(process.env.PLUGIN_DATA.trim());
+  }
+  return join(appDataDir, 'plugin_data', 'tokenfield-quota');
+}
+
+function parseTranscriptFile(filePath) {
+  const entries = [];
+  let latestModel = '';
+  let lastActivityMs = 0;
+
+  let raw = '';
+  try {
+    raw = readFileSync(filePath, 'utf8');
+  } catch {
+    return { entries, latestModel, lastActivityMs };
+  }
+
+  for (const line of raw.split('\n')) {
+    if (!line || !line.includes('PLANNER_RESPONSE')) continue;
+    let obj;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!obj || obj.type !== 'PLANNER_RESPONSE') continue;
+
+    const inputTokens = Number(obj.input_tokens) || 0;
+    const outputTokens = Number(obj.output_tokens) || 0;
+    const cacheReadTokens = Number(obj.cache_read_tokens) || 0;
+    const model = typeof obj.model === 'string' ? obj.model.trim() : '';
+    const ts = typeof obj.created_at === 'string' ? Date.parse(obj.created_at) : NaN;
+
+    if (model) latestModel = model;
+    if (Number.isFinite(ts) && ts > lastActivityMs) lastActivityMs = ts;
+
+    if (inputTokens > 0 || outputTokens > 0 || cacheReadTokens > 0) {
+      entries.push({
+        ts: Number.isFinite(ts) ? ts : 0,
+        model,
+        inputTokens,
+        outputTokens,
+        cacheReadTokens
+      });
+    }
+  }
+
+  return { entries, latestModel, lastActivityMs };
+}
+
+function loadScanCache(cachePath) {
+  try {
+    const parsed = JSON.parse(readFileSync(cachePath, 'utf8'));
+    if (parsed && parsed.version === 1 && parsed.files && typeof parsed.files === 'object') {
+      return parsed.files;
+    }
+  } catch {}
+  return {};
+}
+
+function scanTranscripts(appDataDir, cachePath, activeConversationId, nowMs) {
+  const brainDir = join(appDataDir, 'brain');
+  const prevCache = loadScanCache(cachePath);
+  const nextCache = {};
+  const candidates = [];
+
+  if (existsSync(brainDir)) {
+    let dirs = [];
+    try {
+      dirs = readdirSync(brainDir, { withFileTypes: true });
+    } catch {
+      dirs = [];
+    }
+    for (const dirent of dirs) {
+      if (!dirent.isDirectory()) continue;
+      const convId = dirent.name;
+      const logPath = join(brainDir, convId, '.system_generated', 'logs', 'transcript.jsonl');
+      let st;
+      try {
+        st = statSync(logPath);
+      } catch {
+        continue;
+      }
+      if (!st.isFile()) continue;
+      // Ignore sessions older than 8 days unless explicitly active
+      if (convId !== activeConversationId && nowMs - st.mtimeMs > SEVEN_DAYS_MS + 86_400_000) {
+        continue;
+      }
+      candidates.push({ convId, logPath, mtimeMs: st.mtimeMs, size: st.size });
+    }
+  }
+
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const selected = candidates.slice(0, MAX_TRANSCRIPT_SCAN);
+  if (activeConversationId && !selected.some(c => c.convId === activeConversationId)) {
+    const match = candidates.find(c => c.convId === activeConversationId);
+    if (match) selected.unshift(match);
+  }
+
+  const startOfToday = new Date(nowMs);
+  startOfToday.setHours(0, 0, 0, 0);
+  const todayStartMs = startOfToday.getTime();
+  const fiveHoursAgoMs = nowMs - FIVE_HOURS_MS;
+  const sevenDaysAgoMs = nowMs - SEVEN_DAYS_MS;
+
+  const window5hUsage = emptyBucket();
+  const todayUsage = emptyBucket();
+  const window7dUsage = emptyBucket();
+
+  let currentSession = null;
+  let globalLatestModel = '';
+  let globalLatestMs = 0;
+
+  for (const item of selected) {
+    const cached = prevCache[item.convId];
+    let parsed;
+    if (cached && cached.mtimeMs === item.mtimeMs && cached.size === item.size && Array.isArray(cached.entries)) {
+      parsed = cached;
+    } else {
+      const fresh = parseTranscriptFile(item.logPath);
+      parsed = {
+        mtimeMs: item.mtimeMs,
+        size: item.size,
+        latestModel: fresh.latestModel,
+        lastActivityMs: fresh.lastActivityMs,
+        entries: fresh.entries
+      };
+    }
+    nextCache[item.convId] = parsed;
+
+    if (parsed.lastActivityMs > globalLatestMs && parsed.latestModel) {
+      globalLatestMs = parsed.lastActivityMs;
+      globalLatestModel = parsed.latestModel;
+    }
+
+    for (const entry of parsed.entries) {
+      if (entry.ts >= fiveHoursAgoMs) addEntryToBucket(window5hUsage, entry);
+      if (entry.ts >= todayStartMs) addEntryToBucket(todayUsage, entry);
+      if (entry.ts >= sevenDaysAgoMs) addEntryToBucket(window7dUsage, entry);
+    }
+
+    const isTargetSession = activeConversationId
+      ? item.convId === activeConversationId
+      : currentSession === null;
+    if (isTargetSession && parsed.entries.length > 0) {
+      const sessBucket = emptyBucket();
+      for (const entry of parsed.entries) addEntryToBucket(sessBucket, entry);
+      currentSession = {
+        conversationId: item.convId,
+        model: parsed.latestModel || null,
+        ...sessBucket,
+        lastActivityAt: parsed.lastActivityMs > 0 ? new Date(parsed.lastActivityMs).toISOString() : null
+      };
+    }
+  }
+
+  try {
+    atomicWriteJson(cachePath, { version: 1, files: nextCache });
+  } catch {}
+
+  return {
+    window5hUsage,
+    todayUsage,
+    window7dUsage,
+    currentSession,
+    latestModel: currentSession?.model || globalLatestModel || null
+  };
+}
+
+function inferPoolKey(modelName) {
+  const raw = String(modelName || '');
+  if (/claude|gpt/i.test(raw)) return 'claude';
+  if (/argon/i.test(raw)) return 'argon';
+  return 'gemini';
+}
+
+function readOptionalQuotaSamples(appDataDir, preferredPool, nowMs) {
+  const samplesPath = join(appDataDir, 'plugin_data', 'agy-powertools', 'quota-samples.json');
+  if (!existsSync(samplesPath)) return null;
+
+  let list;
+  try {
+    list = JSON.parse(readFileSync(samplesPath, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(list) || list.length === 0) return null;
+
+  const parseEntry = item => {
+    if (!item || typeof item.id !== 'string' || !Array.isArray(item.checkpoints) || item.checkpoints.length === 0) {
+      return null;
+    }
+    const suffix = item.id.includes('::') ? item.id.slice(item.id.lastIndexOf('::') + 2) : item.id;
+    const lower = suffix.toLowerCase();
+    const isWeekly = lower.includes('weekly') || lower.includes('7d');
+    const isFiveHour = lower.includes('5h') || lower.includes('five');
+    if (!isWeekly && !isFiveHour) return null;
+
+    let pool = 'gemini';
+    if (lower.includes('claude')) pool = 'claude';
+    else if (lower.includes('argon')) pool = 'argon';
+
+    const last = item.checkpoints[item.checkpoints.length - 1];
+    const fraction = Number(last?.fraction);
+    const atMs = Number(last?.atMs || item.lastAt);
+    const resetTimeMs = Number(item.resetTimeMs);
+    if (!Number.isFinite(fraction) || !Number.isFinite(atMs) || atMs <= 0) return null;
+
+    const clampedRemaining = Math.max(0, Math.min(100, Math.round(fraction * 10000) / 100));
+    const clampedUsed = Math.max(0, Math.min(100, Math.round((100 - clampedRemaining) * 100) / 100));
+    const isCurrent = Number.isFinite(resetTimeMs) ? resetTimeMs > nowMs : true;
+
+    return {
+      pool,
+      kind: isFiveHour ? 'fiveHour' : 'weekly',
+      active: item.active !== false,
+      isCurrent,
+      atMs,
+      window: {
+        remainingPercent: clampedRemaining,
+        usedPercent: clampedUsed,
+        resetsAt: Number.isFinite(resetTimeMs) && resetTimeMs > 0 ? new Date(resetTimeMs).toISOString() : null,
+        observedAt: new Date(atMs).toISOString(),
+        tokens: Number.isFinite(Number(last?.observedTokens)) ? Math.round(Number(last.observedTokens)) : null,
+        requests: Number.isFinite(Number(last?.observedRequests)) ? Math.round(Number(last.observedRequests)) : null,
+        estimatedCostUSD: Number.isFinite(Number(last?.observedCost))
+          ? Math.round(Number(last.observedCost) * 100) / 100
+          : null
+      }
+    };
+  };
+
+  const parsed = list.map(parseEntry).filter(Boolean);
+  if (parsed.length === 0) return null;
+
+  const pickBest = kind => {
+    const candidates = parsed.filter(p => p.kind === kind);
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => {
+      if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+      const aMatch = a.pool === preferredPool;
+      const bMatch = b.pool === preferredPool;
+      if (aMatch !== bMatch) return aMatch ? -1 : 1;
+      if (a.active !== b.active) return a.active ? -1 : 1;
+      return b.atMs - a.atMs;
+    });
+    return candidates[0];
+  };
+
+  const bestFive = pickBest('fiveHour');
+  const bestWeekly = pickBest('weekly');
+  if (!bestFive && !bestWeekly) return null;
+
+  return {
+    poolName: bestFive?.pool || bestWeekly?.pool || preferredPool,
+    fiveHour: bestFive?.window || null,
+    weekly: bestWeekly?.window || null
+  };
+}
+
+function main() {
+  const hookEvent = process.argv[2] || 'manual';
+  const printSummary = process.argv.includes('--print');
+  const stdinPayload = readStdinJson();
+  const nowMs = Date.now();
+
+  const appDataDir = resolveAppDataDir(stdinPayload);
+  const pluginDataDir = resolvePluginDataDir(appDataDir);
+  const bridgePath = join(pluginDataDir, 'quota-bridge.json');
+  const cachePath = join(pluginDataDir, 'scan-cache.json');
+
+  const activeConversationId = typeof stdinPayload.conversationId === 'string' ? stdinPayload.conversationId : '';
+  const scanned = scanTranscripts(appDataDir, cachePath, activeConversationId, nowMs);
+  const rawModel = (typeof stdinPayload.modelName === 'string' && stdinPayload.modelName !== 'auto' && stdinPayload.modelName.trim())
+    ? stdinPayload.modelName.trim()
+    : scanned.latestModel;
+  const preferredPool = inferPoolKey(rawModel);
+  const quotaSamples = readOptionalQuotaSamples(appDataDir, preferredPool, nowMs);
+
+  const snapshot = {
+    schemaVersion: 1,
+    pluginVersion: PLUGIN_VERSION,
+    source: quotaSamples ? 'plugin+quota' : 'plugin-transcripts',
+    updatedAt: new Date(nowMs).toISOString(),
+    hookEvent: stdinPayload.hookEventName || hookEvent,
+    activeModel: rawModel || null,
+    poolName: quotaSamples?.poolName || preferredPool,
+    fiveHour: quotaSamples?.fiveHour || null,
+    weekly: quotaSamples?.weekly || null,
+    currentSession: scanned.currentSession,
+    window5hUsage: scanned.window5hUsage,
+    todayUsage: scanned.todayUsage,
+    window7dUsage: scanned.window7dUsage
+  };
+
+  atomicWriteJson(bridgePath, snapshot);
+
+  if (printSummary) {
+    process.stdout.write(`${JSON.stringify(snapshot, null, 2)}\n`);
+    return;
+  }
+
+  // Strictly obey Antigravity hook stdout contracts so we never interfere with agent execution.
+  if (hookEvent === 'Stop' || stdinPayload.hookEventName === 'Stop') {
+    process.stdout.write('{"decision":"allow"}\n');
+  } else {
+    process.stdout.write('{}\n');
+  }
+}
+
+try {
+  main();
+} catch {
+  if (process.argv[2] === 'Stop') {
+    process.stdout.write('{"decision":"allow"}\n');
+  } else {
+    process.stdout.write('{}\n');
+  }
+}

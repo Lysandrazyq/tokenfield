@@ -1,0 +1,1018 @@
+import Foundation
+import SQLite3
+
+public enum DevTaskSource: String, Codable, Hashable, CaseIterable, Sendable {
+    case antigravity
+    case codex
+    case claudeCode
+    case geminiCLI
+    case cursor
+
+    public var displayName: String {
+        switch self {
+        case .antigravity: return "Antigravity"
+        case .codex: return "Codex"
+        case .claudeCode: return "Claude Code"
+        case .geminiCLI: return "Gemini CLI"
+        case .cursor: return "Cursor"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .antigravity: return "sparkles"
+        case .codex: return "terminal"
+        case .claudeCode: return "chevron.left.forwardslash.chevron.right"
+        case .geminiCLI: return "command"
+        case .cursor: return "cursorarrow.rays"
+        }
+    }
+}
+
+public struct AntigravitySessionSnapshot: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let workspaceName: String?
+    public let stepCount: Int
+    public let startedAt: Date?
+    public let lastActivityAt: Date?
+    public let activities: [CodexActivity]
+    private let recordedPhase: CodexTaskPhase
+
+    public init(id: String, title: String, workspaceName: String?, stepCount: Int,
+                startedAt: Date? = nil,
+                lastActivityAt: Date?, activities: [CodexActivity], phase: CodexTaskPhase) {
+        self.id = id
+        self.title = title
+        self.workspaceName = workspaceName
+        self.stepCount = stepCount
+        self.startedAt = startedAt
+        self.lastActivityAt = lastActivityAt
+        self.activities = activities
+        self.recordedPhase = phase
+    }
+
+    public func phase(at now: Date) -> CodexTaskPhase {
+        if recordedPhase == .running, let lastActivityAt, now.timeIntervalSince(lastActivityAt) > 180 {
+            return .quiet
+        }
+        return recordedPhase
+    }
+}
+
+public struct AntigravityQuotaWindow: Codable, Equatable, Sendable {
+    public let remainingPercent: Double
+    public let usedPercent: Double
+    public let resetsAt: Date?
+    public let observedAt: Date?
+    public let tokens: Int?
+    public let requests: Int?
+    public let estimatedCostUSD: Double?
+
+    public init(
+        remainingPercent: Double,
+        usedPercent: Double,
+        resetsAt: Date? = nil,
+        observedAt: Date? = nil,
+        tokens: Int? = nil,
+        requests: Int? = nil,
+        estimatedCostUSD: Double? = nil
+    ) {
+        self.remainingPercent = remainingPercent
+        self.usedPercent = usedPercent
+        self.resetsAt = resetsAt
+        self.observedAt = observedAt
+        self.tokens = tokens
+        self.requests = requests
+        self.estimatedCostUSD = estimatedCostUSD
+    }
+
+    public func isCurrent(at now: Date) -> Bool {
+        if let resetsAt, resetsAt <= now { return false }
+        if let observedAt, now.timeIntervalSince(observedAt) > 12 * 3600 { return false }
+        return true
+    }
+}
+
+public struct AntigravityTokenUsageBucket: Codable, Equatable, Sendable {
+    public let conversationId: String?
+    public let model: String?
+    public let inputTokens: Int
+    public let outputTokens: Int
+    public let cacheReadTokens: Int
+    public let totalTokens: Int
+    public let requests: Int
+    public let lastActivityAt: Date?
+
+    public init(
+        conversationId: String? = nil,
+        model: String? = nil,
+        inputTokens: Int,
+        outputTokens: Int,
+        cacheReadTokens: Int = 0,
+        totalTokens: Int,
+        requests: Int,
+        lastActivityAt: Date? = nil
+    ) {
+        self.conversationId = conversationId
+        self.model = model
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.cacheReadTokens = cacheReadTokens
+        self.totalTokens = totalTokens
+        self.requests = requests
+        self.lastActivityAt = lastActivityAt
+    }
+}
+
+public struct AntigravityQuotaBridgeSnapshot: Codable, Equatable, Sendable {
+    public let schemaVersion: Int
+    public let pluginVersion: String?
+    public let source: String
+    public let updatedAt: Date?
+    public let hookEvent: String?
+    public let activeModel: String?
+    public let poolName: String?
+    public let fiveHour: AntigravityQuotaWindow?
+    public let weekly: AntigravityQuotaWindow?
+    public let currentSession: AntigravityTokenUsageBucket?
+    public let window5hUsage: AntigravityTokenUsageBucket?
+    public let todayUsage: AntigravityTokenUsageBucket?
+    public let window7dUsage: AntigravityTokenUsageBucket?
+
+    public init(
+        schemaVersion: Int = 1,
+        pluginVersion: String? = nil,
+        source: String,
+        updatedAt: Date? = nil,
+        hookEvent: String? = nil,
+        activeModel: String? = nil,
+        poolName: String? = nil,
+        fiveHour: AntigravityQuotaWindow? = nil,
+        weekly: AntigravityQuotaWindow? = nil,
+        currentSession: AntigravityTokenUsageBucket? = nil,
+        window5hUsage: AntigravityTokenUsageBucket? = nil,
+        todayUsage: AntigravityTokenUsageBucket? = nil,
+        window7dUsage: AntigravityTokenUsageBucket? = nil
+    ) {
+        self.schemaVersion = schemaVersion
+        self.pluginVersion = pluginVersion
+        self.source = source
+        self.updatedAt = updatedAt
+        self.hookEvent = hookEvent
+        self.activeModel = activeModel
+        self.poolName = poolName
+        self.fiveHour = fiveHour
+        self.weekly = weekly
+        self.currentSession = currentSession
+        self.window5hUsage = window5hUsage
+        self.todayUsage = todayUsage
+        self.window7dUsage = window7dUsage
+    }
+
+    public var hasQuotaPercentages: Bool {
+        fiveHour != nil || weekly != nil
+    }
+
+    public var hasAnyUsage: Bool {
+        hasQuotaPercentages
+            || (currentSession?.totalTokens ?? 0) > 0
+            || (window5hUsage?.totalTokens ?? 0) > 0
+            || (todayUsage?.totalTokens ?? 0) > 0
+    }
+
+    public static func formatTokens(_ count: Int) -> String {
+        let value = max(0, count)
+        if value >= 1_000_000 {
+            return String(format: "%.1fM", Double(value) / 1_000_000)
+        }
+        if value >= 1_000 {
+            return String(format: "%.1fK", Double(value) / 1_000)
+        }
+        return "\(value)"
+    }
+}
+
+public struct AntigravityMonitorSnapshot: Equatable, Sendable {
+    public let sessions: [AntigravitySessionSnapshot]
+    public let scannedAt: Date
+    public let warnings: Int
+    public let quotaBridge: AntigravityQuotaBridgeSnapshot?
+
+    public init(
+        sessions: [AntigravitySessionSnapshot],
+        scannedAt: Date,
+        warnings: Int,
+        quotaBridge: AntigravityQuotaBridgeSnapshot? = nil
+    ) {
+        self.sessions = sessions
+        self.scannedAt = scannedAt
+        self.warnings = warnings
+        self.quotaBridge = quotaBridge
+    }
+}
+
+public enum AntigravityLogIssue: Error, LocalizedError {
+    case missingData
+
+    public var errorDescription: String? {
+        "所选目录里没有 Antigravity 会话记录（conversation_summaries.db 或 brain 文件夹）。请选择 ~/.gemini/antigravity 目录。"
+    }
+}
+
+/// Passive, metadata-only Antigravity monitor. Never retains prompt text, reasoning, or tool outputs.
+public actor AntigravityLogReader: AgentTelemetryProvider {
+    public nonisolated let source: DevTaskSource = .antigravity
+    private struct DBRow {
+        let id: String
+        let title: String
+        let stepCount: Int
+        let lastModified: Date?
+        let lastUserInputTime: Date?
+        let workspaceName: String?
+        let phase: CodexTaskPhase
+    }
+
+    private struct TranscriptSummary {
+        var currentTurnStartedAt: Date?
+        var lastActivityAt: Date?
+        var activities: [CodexActivity] = []
+        var stepCount: Int = 0
+        var waitingForInput = false
+        var waitingForApproval = false
+        var runningFromTranscript = false
+        var stoppedFromTranscript = false
+    }
+
+    private struct DBFingerprint: Equatable {
+        let dbSize: UInt64
+        let dbMod: Date?
+        let walSize: UInt64
+        let walMod: Date?
+    }
+
+    private struct TranscriptCacheEntry {
+        let size: UInt64
+        let modified: Date?
+        let summary: TranscriptSummary
+    }
+
+    private struct BridgeCacheEntry {
+        let size: UInt64
+        let modified: Date?
+        let snapshot: AntigravityQuotaBridgeSnapshot
+    }
+
+    private let root: URL
+    private let maxDBSize: UInt64 = 32 * 1024 * 1024
+    private let maxBridgeSize: UInt64 = 2 * 1024 * 1024
+    private let tailBytes: UInt64 = 131_072
+    private let maxLineBytes = 262_144
+    private var cachedDBFingerprint: DBFingerprint?
+    private var cachedDBRows: [DBRow] = []
+    private var transcriptCache: [String: TranscriptCacheEntry] = [:]
+    private var bridgeCache: BridgeCacheEntry?
+
+    public init(rootURL: URL) {
+        self.root = rootURL.standardizedFileURL.resolvingSymlinksInPath()
+    }
+
+    public func readSessionSummaries(now: Date) async throws -> [AgentSessionSummary] {
+        try refresh(now: now).sessions.map(\.agentSummary)
+    }
+
+    /// Returns database, WAL, brain root, and active transcript paths suitable for kqueue event watching.
+    public func watchTargets() -> [URL] {
+        let manager = FileManager.default
+        var targets: [URL] = [root]
+        let dbURL = root.appendingPathComponent("conversation_summaries.db")
+        let walURL = URL(fileURLWithPath: dbURL.path + "-wal")
+        let brainURL = root.appendingPathComponent("brain", isDirectory: true)
+        let pluginBridgeDir = root
+            .appendingPathComponent("plugin_data", isDirectory: true)
+            .appendingPathComponent("tokenfield-quota", isDirectory: true)
+        let pluginBridgeFile = pluginBridgeDir.appendingPathComponent("quota-bridge.json")
+        for url in [dbURL, walURL, brainURL, pluginBridgeDir, pluginBridgeFile] where manager.fileExists(atPath: url.path) && !isLink(url) && allowed(url) {
+            targets.append(url)
+        }
+        var isBrainDir: ObjCBool = false
+        if manager.fileExists(atPath: brainURL.path, isDirectory: &isBrainDir), isBrainDir.boolValue,
+           !isLink(brainURL), allowed(brainURL) {
+            let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+            if let items = try? manager.contentsOfDirectory(at: brainURL, includingPropertiesForKeys: keys) {
+                var logs: [(url: URL, modified: Date)] = []
+                for folder in items {
+                    guard !isLink(folder), allowed(folder),
+                          let values = try? folder.resourceValues(forKeys: Set(keys)),
+                          values.isDirectory == true else { continue }
+                    let logURL = folder
+                        .appendingPathComponent(".system_generated", isDirectory: true)
+                        .appendingPathComponent("logs", isDirectory: true)
+                        .appendingPathComponent("transcript.jsonl")
+                    guard !isLink(logURL), allowed(logURL), manager.fileExists(atPath: logURL.path) else { continue }
+                    let mod = (try? logURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                        ?? values.contentModificationDate ?? .distantPast
+                    logs.append((logURL, mod))
+                }
+                logs.sort { $0.modified > $1.modified }
+                for item in logs.prefix(3) {
+                    targets.append(item.url)
+                }
+            }
+        }
+        return targets
+    }
+
+    public func refresh(now requestedNow: Date? = nil) throws -> AntigravityMonitorSnapshot {
+        try Task.checkCancellation()
+        let now = requestedNow ?? Date()
+        let manager = FileManager.default
+        let dbURL = root.appendingPathComponent("conversation_summaries.db")
+        let brainURL = root.appendingPathComponent("brain", isDirectory: true)
+        let hasDB = manager.fileExists(atPath: dbURL.path) && !isLink(dbURL) && allowed(dbURL)
+        var isBrainDir: ObjCBool = false
+        let hasBrain = manager.fileExists(atPath: brainURL.path, isDirectory: &isBrainDir)
+            && isBrainDir.boolValue && !isLink(brainURL) && allowed(brainURL)
+
+        guard hasDB || hasBrain else { throw AntigravityLogIssue.missingData }
+
+        var warnings = 0
+        var rowsByID: [String: DBRow] = [:]
+        if hasDB {
+            do {
+                let rows = try readDatabaseCached(at: dbURL)
+                for row in rows { rowsByID[row.id] = row }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                warnings += 1
+            }
+        } else {
+            cachedDBFingerprint = nil
+            cachedDBRows = []
+        }
+
+        // Discover recent conversation directories under brain/
+        var brainIDs: [(id: String, url: URL, modified: Date)] = []
+        if hasBrain {
+            let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+            if let items = try? manager.contentsOfDirectory(at: brainURL, includingPropertiesForKeys: keys) {
+                for folder in items {
+                    guard !isLink(folder), allowed(folder),
+                          let values = try? folder.resourceValues(forKeys: Set(keys)),
+                          values.isDirectory == true else { continue }
+                    let logURL = folder
+                        .appendingPathComponent(".system_generated", isDirectory: true)
+                        .appendingPathComponent("logs", isDirectory: true)
+                        .appendingPathComponent("transcript.jsonl")
+                    guard !isLink(logURL), allowed(logURL), manager.fileExists(atPath: logURL.path) else { continue }
+                    let mod = (try? logURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                        ?? values.contentModificationDate ?? .distantPast
+                    brainIDs.append((folder.lastPathComponent, logURL, mod))
+                }
+            }
+            brainIDs.sort { $0.modified > $1.modified }
+        }
+
+        var transcripts: [String: TranscriptSummary] = [:]
+        var activeCacheKeys: Set<String> = []
+        for item in brainIDs.prefix(15) {
+            try Task.checkCancellation()
+            activeCacheKeys.insert(item.id)
+            if let attrs = try? manager.attributesOfItem(atPath: item.url.path),
+               let size = (attrs[.size] as? NSNumber)?.uint64Value {
+                let mod = attrs[.modificationDate] as? Date
+                if let cached = transcriptCache[item.id], cached.size == size, cached.modified == mod {
+                    transcripts[item.id] = cached.summary
+                    continue
+                }
+                if let parsed = readTranscriptMetadata(at: item.url, now: now) {
+                    transcriptCache[item.id] = TranscriptCacheEntry(size: size, modified: mod, summary: parsed)
+                    transcripts[item.id] = parsed
+                } else {
+                    warnings += 1
+                }
+            } else {
+                warnings += 1
+            }
+        }
+        transcriptCache = transcriptCache.filter { activeCacheKeys.contains($0.key) }
+
+        let allIDs = Set(rowsByID.keys).union(transcripts.keys)
+        var sessions: [AntigravitySessionSnapshot] = []
+        for id in allIDs {
+            let row = rowsByID[id]
+            let transcript = transcripts[id]
+            let title: String
+            if let rowTitle = row?.title, !rowTitle.isEmpty {
+                title = rowTitle
+            } else if let workspace = row?.workspaceName, !workspace.isEmpty {
+                title = workspace
+            } else {
+                title = "Antigravity 会话"
+            }
+
+            let stepCount = max(row?.stepCount ?? 0, transcript?.stepCount ?? 0)
+            let lastActivity = [row?.lastModified, transcript?.lastActivityAt]
+                .compactMap { $0 }
+                .filter { $0 <= now.addingTimeInterval(30) }
+                .max()
+
+            var phase = row?.phase ?? .unknown
+            if let transcript {
+                if transcript.waitingForApproval {
+                    phase = .waitingForApproval
+                } else if transcript.waitingForInput && (phase == .running || phase == .unknown) {
+                    phase = .waitingForInput
+                } else if row == nil {
+                    if transcript.stoppedFromTranscript {
+                        phase = .stopped
+                    } else if transcript.runningFromTranscript {
+                        phase = .running
+                    } else if !transcript.activities.isEmpty {
+                        phase = .completed
+                    }
+                } else if phase == .completed,
+                          let tLast = transcript.lastActivityAt,
+                          let dbLast = row?.lastModified,
+                          tLast > dbLast.addingTimeInterval(2),
+                          transcript.runningFromTranscript {
+                    phase = .running
+                }
+            }
+
+            // Anchor to the most recent user message (resets on every new message sent in this session)
+            let startedAt = [transcript?.currentTurnStartedAt, row?.lastUserInputTime]
+                .compactMap { $0 }
+                .filter { $0 <= now.addingTimeInterval(30) }
+                .max()
+                ?? transcript?.activities.first?.timestamp
+
+            sessions.append(AntigravitySessionSnapshot(
+                id: String(id.prefix(160)),
+                title: String(title.prefix(160)),
+                workspaceName: row?.workspaceName,
+                stepCount: stepCount,
+                startedAt: startedAt,
+                lastActivityAt: lastActivity,
+                activities: transcript?.activities ?? [],
+                phase: phase
+            ))
+        }
+
+        sessions.sort { ($0.lastActivityAt ?? .distantPast) > ($1.lastActivityAt ?? .distantPast) }
+        if sessions.count > 30 { sessions = Array(sessions.prefix(30)) }
+
+        let bridgeFile = root
+            .appendingPathComponent("plugin_data", isDirectory: true)
+            .appendingPathComponent("tokenfield-quota", isDirectory: true)
+            .appendingPathComponent("quota-bridge.json")
+        let quotaBridge = readQuotaBridgeCached(at: bridgeFile)
+
+        return AntigravityMonitorSnapshot(sessions: sessions, scannedAt: now, warnings: warnings, quotaBridge: quotaBridge)
+    }
+
+    private func readQuotaBridgeCached(at url: URL) -> AntigravityQuotaBridgeSnapshot? {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: url.path), !isLink(url), allowed(url),
+              let attrs = try? manager.attributesOfItem(atPath: url.path),
+              let size = (attrs[.size] as? NSNumber)?.uint64Value,
+              size > 0, size <= maxBridgeSize else {
+            bridgeCache = nil
+            return nil
+        }
+        let mod = attrs[.modificationDate] as? Date
+        if let cached = bridgeCache, cached.size == size, cached.modified == mod {
+            return cached.snapshot
+        }
+        guard let data = try? Data(contentsOf: url) else { return bridgeCache?.snapshot }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let raw = try container.decode(String.self)
+            if let date = Self.parseTimestamp(raw) { return date }
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid ISO8601 date: \(raw)")
+        }
+        guard let parsed = try? decoder.decode(AntigravityQuotaBridgeSnapshot.self, from: data) else {
+            return bridgeCache?.snapshot
+        }
+        bridgeCache = BridgeCacheEntry(size: size, modified: mod, snapshot: parsed)
+        return parsed
+    }
+
+    private func allowed(_ url: URL) -> Bool {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        return path == root.path || path.hasPrefix(root.path + "/")
+    }
+
+    private func isLink(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+    }
+
+    private func readDatabaseCached(at dbURL: URL) throws -> [DBRow] {
+        let manager = FileManager.default
+        let dbAttrs = try manager.attributesOfItem(atPath: dbURL.path)
+        let dbSize = (dbAttrs[.size] as? NSNumber)?.uint64Value ?? 0
+        let dbMod = dbAttrs[.modificationDate] as? Date
+        let walURL = URL(fileURLWithPath: dbURL.path + "-wal")
+        var walSize: UInt64 = 0
+        var walMod: Date?
+        if manager.fileExists(atPath: walURL.path), !isLink(walURL), allowed(walURL),
+           let walAttrs = try? manager.attributesOfItem(atPath: walURL.path) {
+            walSize = (walAttrs[.size] as? NSNumber)?.uint64Value ?? 0
+            walMod = walAttrs[.modificationDate] as? Date
+        }
+        let fingerprint = DBFingerprint(dbSize: dbSize, dbMod: dbMod, walSize: walSize, walMod: walMod)
+        if cachedDBFingerprint == fingerprint {
+            return cachedDBRows
+        }
+        let rows = try readDatabase(at: dbURL)
+        cachedDBFingerprint = fingerprint
+        cachedDBRows = rows
+        return rows
+    }
+
+    private func readDatabase(at dbURL: URL) throws -> [DBRow] {
+        let manager = FileManager.default
+        let attrs = try manager.attributesOfItem(atPath: dbURL.path)
+        let dbSize = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+        guard dbSize > 0, dbSize <= maxDBSize else { return [] }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tokenfield-agy-snap-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: tempDir) }
+
+        let copiedDB = tempDir.appendingPathComponent("summaries.db")
+        try manager.copyItem(at: dbURL, to: copiedDB)
+
+        let walURL = URL(fileURLWithPath: dbURL.path + "-wal")
+        if manager.fileExists(atPath: walURL.path), !isLink(walURL), allowed(walURL) {
+            let walSize = ((try? manager.attributesOfItem(atPath: walURL.path)[.size]) as? NSNumber)?.uint64Value ?? 0
+            if walSize > 0, walSize <= maxDBSize {
+                try? manager.copyItem(at: walURL, to: URL(fileURLWithPath: copiedDB.path + "-wal"))
+            }
+        }
+
+        var db: OpaquePointer?
+        // Open ONLY the disposable temp copy read-write so SQLite can cleanly replay WAL and create its temporary -shm index.
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX
+        guard sqlite3_open_v2(copiedDB.path, &db, flags, nil) == SQLITE_OK, let db else {
+            if let db { sqlite3_close(db) }
+            return []
+        }
+        defer { sqlite3_close(db) }
+
+        let extendedSQL = """
+        SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, status, not_fully_idle, killed, last_user_input_time
+        FROM conversation_summaries
+        ORDER BY last_modified_time DESC
+        LIMIT 30
+        """
+        let baseSQL = """
+        SELECT conversation_id, title, step_count, last_modified_time, workspace_uris, status, not_fully_idle, killed
+        FROM conversation_summaries
+        ORDER BY last_modified_time DESC
+        LIMIT 30
+        """
+        var stmt: OpaquePointer?
+        var hasUserInputCol = false
+        if sqlite3_prepare_v2(db, extendedSQL, -1, &stmt, nil) == SQLITE_OK {
+            hasUserInputCol = true
+        } else {
+            guard sqlite3_prepare_v2(db, baseSQL, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        }
+        guard let stmt else { return [] }
+        defer { sqlite3_finalize(stmt) }
+
+        var rows: [DBRow] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let id = columnString(stmt, 0)
+            guard !id.isEmpty else { continue }
+            let title = columnString(stmt, 1).trimmingCharacters(in: .whitespacesAndNewlines)
+            let stepCount = Int(sqlite3_column_int(stmt, 2))
+            let modifiedText = columnString(stmt, 3)
+            let workspaceURIs = columnString(stmt, 4)
+            let status = columnString(stmt, 5)
+            let notFullyIdle = sqlite3_column_int(stmt, 6) != 0
+            let killed = sqlite3_column_int(stmt, 7) != 0
+            let userInputText = hasUserInputCol ? columnString(stmt, 8) : ""
+
+            rows.append(DBRow(
+                id: String(id.prefix(160)),
+                title: String(title.prefix(160)),
+                stepCount: max(0, stepCount),
+                lastModified: Self.parseTimestamp(modifiedText),
+                lastUserInputTime: Self.parseTimestamp(userInputText),
+                workspaceName: Self.extractWorkspaceName(workspaceURIs),
+                phase: Self.classifyDBStatus(status: status, notFullyIdle: notFullyIdle, killed: killed)
+            ))
+        }
+        return rows
+    }
+
+    private func columnString(_ stmt: OpaquePointer, _ index: Int32) -> String {
+        guard let cString = sqlite3_column_text(stmt, index) else { return "" }
+        return String(cString: cString)
+    }
+
+    private func readTranscriptMetadata(at url: URL, now: Date) -> TranscriptSummary? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = (attrs[.size] as? NSNumber)?.uint64Value,
+              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+
+        let offset = size > tailBytes ? size - tailBytes : 0
+        try? handle.seek(toOffset: offset)
+        guard let data = try? handle.readToEnd() else { return nil }
+
+        var lines = data.split(separator: 10)
+        if offset > 0, !lines.isEmpty { lines.removeFirst() }
+
+        var summary = TranscriptSummary()
+        var lastSource: String?
+        var lastType: String?
+        var lastStatus: String?
+        var lastToolName: String?
+
+        for segment in lines {
+            guard segment.count <= maxLineBytes,
+                  let obj = try? JSONSerialization.jsonObject(with: Data(segment)) as? [String: Any] else { continue }
+            let source = obj["source"] as? String
+            let type = obj["type"] as? String
+            let status = obj["status"] as? String
+            if let stepIndex = obj["step_index"] as? Int {
+                summary.stepCount = max(summary.stepCount, stepIndex + 1)
+            }
+            let stamp = (obj["created_at"] as? String).flatMap(Self.parseTimestamp)
+            if let stamp, stamp <= now.addingTimeInterval(30) {
+                if summary.lastActivityAt == nil || stamp > summary.lastActivityAt! {
+                    summary.lastActivityAt = stamp
+                }
+            }
+
+            let rawCalls = (obj["tool_calls"] as? [[String: Any]]) ?? []
+            let toolNames: [String] = rawCalls.compactMap { $0["name"] as? String }
+            if let stamp {
+                if type == "USER_INPUT" {
+                    if stamp <= now.addingTimeInterval(30) {
+                        summary.currentTurnStartedAt = stamp
+                    }
+                    appendActivity(.started, at: stamp, module: "Antigravity · 新指令", detail: "已接收任务并开始分析", to: &summary.activities)
+                } else if !rawCalls.isEmpty {
+                    for call in rawCalls {
+                        let described = Self.describeToolCall(call)
+                        appendActivity(described.kind, at: stamp, module: described.module, detail: described.detail, to: &summary.activities)
+                    }
+                } else if type == "PLANNER_RESPONSE" {
+                    appendActivity(.message, at: stamp, module: "Antigravity · 模型规划", detail: "正在分析思路并生成回复", to: &summary.activities)
+                } else if type == "GENERIC" && source == "MODEL" {
+                    appendActivity(.tool, at: stamp, module: "Antigravity · 工具执行", detail: "正在处理工具结果", to: &summary.activities)
+                }
+            }
+
+            lastSource = source
+            lastType = type
+            lastStatus = status
+            lastToolName = toolNames.last
+        }
+
+        if let lastStatus {
+            let upper = lastStatus.uppercased()
+            if upper.contains("WAIT") {
+                summary.waitingForInput = true
+            } else if upper.contains("RUN") || upper.contains("PROGRESS") || upper.contains("PENDING") {
+                summary.runningFromTranscript = true
+            } else if upper.contains("ERROR") || upper.contains("CANCEL") || upper.contains("ABORT") {
+                summary.stoppedFromTranscript = true
+            }
+        }
+        if lastType == "PLANNER_RESPONSE", let tool = lastToolName {
+            if tool == "ask_question" {
+                summary.waitingForInput = true
+            } else {
+                summary.runningFromTranscript = true
+            }
+        } else if lastType == "USER_INPUT" {
+            summary.runningFromTranscript = true
+        } else if lastSource == "MODEL", lastType == "GENERIC" {
+            if let last = summary.lastActivityAt, now.timeIntervalSince(last) <= 25 {
+                summary.runningFromTranscript = true
+            }
+        }
+
+        return summary
+    }
+
+    private func appendActivity(_ kind: CodexActivity.Kind, at date: Date, module: String? = nil, detail: String? = nil, to list: inout [CodexActivity]) {
+        let item = CodexActivity(timestamp: date, kind: kind, module: module, detail: detail)
+        if !list.contains(item) { list.append(item) }
+        list.sort { $0.timestamp < $1.timestamp }
+        if list.count > 8 { list.removeFirst(list.count - 8) }
+    }
+
+    private static func unquoteString(_ raw: Any?) -> String? {
+        guard let str = raw as? String else { return nil }
+        let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("\""), trimmed.hasSuffix("\""),
+           let data = trimmed.data(using: .utf8),
+           let decoded = try? JSONSerialization.jsonObject(with: data) as? String {
+            return decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return trimmed
+    }
+
+    private static func parseJSONMap(_ raw: Any?) -> [String: Any]? {
+        if let dict = raw as? [String: Any] { return dict }
+        if let str = raw as? String, let data = str.data(using: .utf8),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            return dict
+        }
+        return nil
+    }
+
+    private static func describeToolCall(_ call: [String: Any]) -> (kind: CodexActivity.Kind, module: String, detail: String) {
+        let rawName = (call["name"] as? String) ?? "tool"
+        let name = String(rawName.prefix(80))
+        let args = parseJSONMap(call["arguments"]) ?? parseJSONMap(call["args"]) ?? [:]
+        let kind = activityKind(forTool: name)
+
+        switch name {
+        case "call_mcp_tool":
+            let server = unquoteString(args["ServerName"]) ?? "MCP"
+            let tool = unquoteString(args["ToolName"]) ?? "工具"
+            let nested = parseJSONMap(args["Arguments"])
+            var targetDetail = "正在调用 \(tool)"
+            var effectiveKind: CodexActivity.Kind = .tool
+            if tool == "apply_edits" {
+                effectiveKind = .fileChange
+                let edits = nested?["edits"] as? [[String: Any]] ?? []
+                let files = edits.compactMap { ($0["path"] as? String).map { URL(fileURLWithPath: $0).lastPathComponent } }
+                if !files.isEmpty {
+                    let preview = files.prefix(2).joined(separator: "、")
+                    targetDetail = files.count > 2 ? "批量修改 \(preview) 等 \(files.count) 个文件" : "修改 \(preview)"
+                }
+            } else if tool == "batch_search" {
+                effectiveKind = .fileLookup
+                targetDetail = "并发检索工作区代码与符号"
+            } else if tool == "read_slices" {
+                effectiveKind = .fileLookup
+                targetDetail = "批量读取源码结构大纲"
+            } else if tool == "run_checks" {
+                effectiveKind = .command
+                targetDetail = "并发执行校验与测试命令"
+            }
+            return (effectiveKind, "MCP · \(server)", String(targetDetail.prefix(90)))
+
+        case "run_command":
+            if let summary = unquoteString(args["toolSummary"]), !summary.isEmpty {
+                return (.command, "终端 · run_command", String(summary.prefix(90)))
+            }
+            return (.command, "终端 · run_command", "正在执行终端命令")
+
+        case "read_file":
+            if let path = unquoteString(args["Path"]), !path.isEmpty {
+                let file = URL(fileURLWithPath: path).lastPathComponent
+                return (.fileLookup, "文件读取 · read_file", "正在读取 \(file)")
+            }
+            return (.fileLookup, "文件读取 · read_file", "正在读取工作区文件")
+
+        case "edit_file":
+            if let path = unquoteString(args["Path"]), !path.isEmpty {
+                let file = URL(fileURLWithPath: path).lastPathComponent
+                return (.fileChange, "代码编辑 · edit_file", "正在修改 \(file)")
+            }
+            return (.fileChange, "代码编辑 · edit_file", "正在修改文件")
+
+        case "write_file":
+            if let path = unquoteString(args["Path"]), !path.isEmpty {
+                let file = URL(fileURLWithPath: path).lastPathComponent
+                return (.fileChange, "写入文件 · write_file", "正在写入 \(file)")
+            }
+            return (.fileChange, "写入文件 · write_file", "正在创建或写入文件")
+
+        case "search_web":
+            if let query = unquoteString(args["query"]), !query.isEmpty {
+                return (.webSearch, "联网搜索 · search_web", "检索：\(String(query.prefix(48)))")
+            }
+            return (.webSearch, "联网搜索 · search_web", "正在检索网络资料")
+
+        case "invoke_subagent":
+            let role = unquoteString(args["Role"]) ?? "子任务"
+            let typeName = unquoteString(args["TypeName"]) ?? "subagent"
+            return (.collaboration, "子智能体 · \(typeName)", "委派执行：\(String(role.prefix(60)))")
+
+        case "ask_question":
+            return (.tool, "交互确认 · ask_question", "等待你确认或选择方案")
+
+        case "manage_task":
+            let action = unquoteString(args["Action"]) ?? "status"
+            return (.tool, "后台任务 · manage_task", "正在管理后台任务 (\(action))")
+
+        default:
+            return (kind, "Antigravity · \(name)", "正在调用 \(name)")
+        }
+    }
+
+    public static func classifyDBStatus(status: String, notFullyIdle: Bool, killed: Bool) -> CodexTaskPhase {
+        let upper = status.uppercased()
+        if killed || upper.contains("CANCEL") || upper.contains("ABORT") || upper.contains("ERROR") {
+            return .stopped
+        }
+        if upper.contains("APPROVAL") || upper.contains("PERMISSION") {
+            return .waitingForApproval
+        }
+        if upper.contains("WAIT") || upper.contains("INPUT") || upper.contains("QUESTION") {
+            return .waitingForInput
+        }
+        if upper.contains("RUNNING") || notFullyIdle {
+            return .running
+        }
+        if upper.contains("IDLE") || upper.contains("COMPLETE") || upper.contains("DONE") {
+            return .completed
+        }
+        return .unknown
+    }
+
+    public static func activityKind(forTool name: String) -> CodexActivity.Kind {
+        let lower = name.lowercased()
+        if lower.contains("command") || lower.contains("shell") || lower.contains("terminal") {
+            return .command
+        }
+        if lower.contains("edit") || lower.contains("write") || lower.contains("patch") {
+            return .fileChange
+        }
+        return .tool
+    }
+
+    public static func extractWorkspaceName(_ raw: String) -> String? {
+        guard let data = raw.data(using: .utf8),
+              let uris = try? JSONSerialization.jsonObject(with: data) as? [String],
+              let first = uris.first, !first.isEmpty else { return nil }
+        let url = URL(string: first) ?? URL(fileURLWithPath: first)
+        let name = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+        return name.isEmpty ? nil : String(name.prefix(120))
+    }
+
+    public static func parseTimestamp(_ raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(trimmed) {
+            return date
+        }
+        if let date = try? Date.ISO8601FormatStyle().parse(trimmed) {
+            return date
+        }
+        let normalized = trimmed.replacingOccurrences(of: " ", with: "T")
+        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(normalized) {
+            return date
+        }
+        if let date = try? Date.ISO8601FormatStyle().parse(normalized) {
+            return date
+        }
+        return nil
+    }
+}
+
+/// Combined live progress projection across Antigravity, Codex, and Claude Code for UI and local Dynamic Island.
+public struct DevLiveProgressSnapshot: Equatable, Sendable {
+    public let statusSummary: CodexStatusSummary
+    public let activeSources: [DevTaskSource]
+    public let codexActiveCount: Int
+    public let antigravityActiveCount: Int
+    public let claudeCodeActiveCount: Int
+    public let geminiCLIActiveCount: Int
+    public let cursorActiveCount: Int
+    public let latestActivityKind: CodexActivity.Kind?
+    public let latestActivityModule: String?
+    public let latestActivityDetail: String?
+    public let lastActivityAt: Date?
+
+    public var activeTaskState: CodexStatusSummary.ActiveTaskState? { statusSummary.activeTaskState }
+    public var totalActiveCount: Int { codexActiveCount + antigravityActiveCount + claudeCodeActiveCount + geminiCLIActiveCount + cursorActiveCount }
+    public var isActive: Bool { activeTaskState != nil }
+
+    public var sourceHeadline: String {
+        if activeSources.isEmpty { return "开发任务" }
+        return activeSources.map(\.displayName).joined(separator: " · ")
+    }
+
+    public var activityStepLabel: String {
+        if let active = activeTaskState {
+            switch active.phase {
+            case .waitingForApproval: return "等待你确认授权"
+            case .waitingForInput: return "等待你回复"
+            case .running:
+                switch latestActivityKind {
+                case .command: return "正在执行命令"
+                case .fileChange: return "正在修改文件"
+                case .tool: return "正在调用工具"
+                case .thinking: return "正在分析推理"
+                case .message: return "正在生成回复"
+                case .compaction: return "正在整理上下文"
+                case .started, .completed, .stopped, .none: return active.description
+                default: return latestActivityDetail ?? latestActivityKind?.capsuleLabel ?? active.description
+                }
+            }
+        }
+        return statusSummary.taskDescription
+    }
+
+    public static func make(
+        codexSnapshot: CodexMonitorSnapshot?,
+        codexConnected: Bool,
+        antigravitySnapshot: AntigravityMonitorSnapshot?,
+        antigravityConnected: Bool,
+        claudeCodeSnapshot: ClaudeCodeMonitorSnapshot? = nil,
+        claudeCodeConnected: Bool = false,
+        geminiCLISnapshot: ExternalAgentMonitorSnapshot? = nil,
+        geminiCLIConnected: Bool = false,
+        cursorSnapshot: ExternalAgentMonitorSnapshot? = nil,
+        cursorConnected: Bool = false,
+        accountUsage: SharedUsageSummary = .init(),
+        now: Date
+    ) -> DevLiveProgressSnapshot {
+        let codexSessions = (codexConnected ? codexSnapshot?.sessions ?? [] : [])
+            .filter { ($0.lastActivityAt ?? .distantPast) <= now.addingTimeInterval(30) }
+        let codexActive = codexSessions.filter {
+            [.running, .waitingForApproval, .waitingForInput].contains($0.phase(at: now))
+        }
+
+        let agySessions = (antigravityConnected ? antigravitySnapshot?.sessions ?? [] : [])
+            .filter { ($0.lastActivityAt ?? .distantPast) <= now.addingTimeInterval(30) }
+        let agyActive = agySessions.filter {
+            [.running, .waitingForApproval, .waitingForInput].contains($0.phase(at: now))
+        }
+
+        let claudeSessions = (claudeCodeConnected ? claudeCodeSnapshot?.sessions ?? [] : [])
+            .filter { ($0.lastActivityAt ?? .distantPast) <= now.addingTimeInterval(30) }
+        let claudeActive = claudeSessions.filter {
+            [.running, .waitingForApproval, .waitingForInput].contains($0.phase(at: now))
+        }
+
+        let geminiSessions = (geminiCLIConnected ? geminiCLISnapshot?.sessions ?? [] : [])
+            .filter { ($0.lastActivityAt ?? .distantPast) <= now.addingTimeInterval(30) }
+        let geminiActive = geminiSessions.filter {
+            [.running, .waitingForApproval, .waitingForInput].contains($0.phase(at: now))
+        }
+
+        let cursorSessions = (cursorConnected ? cursorSnapshot?.sessions ?? [] : [])
+            .filter { ($0.lastActivityAt ?? .distantPast) <= now.addingTimeInterval(30) }
+        let cursorActive = cursorSessions.filter {
+            [.running, .waitingForApproval, .waitingForInput].contains($0.phase(at: now))
+        }
+
+        var sources: [DevTaskSource] = []
+        if !agyActive.isEmpty { sources.append(.antigravity) }
+        if !codexActive.isEmpty { sources.append(.codex) }
+        if !claudeActive.isEmpty { sources.append(.claudeCode) }
+        if !geminiActive.isEmpty { sources.append(.geminiCLI) }
+        if !cursorActive.isEmpty { sources.append(.cursor) }
+
+        let codexLatestActivity = codexActive.compactMap { $0.activities.last }.max { $0.timestamp < $1.timestamp }
+        let agyLatestActivity = agyActive.compactMap { $0.activities.last }.max { $0.timestamp < $1.timestamp }
+        let claudeLatestActivity = claudeActive.compactMap { $0.activities.last }.max { $0.timestamp < $1.timestamp }
+        let geminiLatestActivity = geminiActive.compactMap { $0.activities.last }.max { $0.timestamp < $1.timestamp }
+        let cursorLatestActivity = cursorActive.compactMap { $0.activities.last }.max { $0.timestamp < $1.timestamp }
+        let latestActivity = [codexLatestActivity, agyLatestActivity, claudeLatestActivity, geminiLatestActivity, cursorLatestActivity]
+            .compactMap { $0 }
+            .max { $0.timestamp < $1.timestamp }
+        let lastAt = (
+            codexActive.compactMap(\.lastActivityAt)
+            + agyActive.compactMap(\.lastActivityAt)
+            + claudeActive.compactMap(\.lastActivityAt)
+            + geminiActive.compactMap(\.lastActivityAt)
+            + cursorActive.compactMap(\.lastActivityAt)
+        ).max()
+
+        let summary = CodexStatusSummary.make(
+            snapshot: codexSnapshot,
+            connected: codexConnected,
+            accountUsage: accountUsage,
+            antigravitySnapshot: antigravitySnapshot,
+            antigravityConnected: antigravityConnected,
+            claudeCodeSnapshot: claudeCodeSnapshot,
+            claudeCodeConnected: claudeCodeConnected,
+            geminiCLISnapshot: geminiCLISnapshot,
+            geminiCLIConnected: geminiCLIConnected,
+            cursorSnapshot: cursorSnapshot,
+            cursorConnected: cursorConnected,
+            now: now
+        )
+
+        return DevLiveProgressSnapshot(
+            statusSummary: summary,
+            activeSources: sources,
+            codexActiveCount: codexActive.count,
+            antigravityActiveCount: agyActive.count,
+            claudeCodeActiveCount: claudeActive.count,
+            geminiCLIActiveCount: geminiActive.count,
+            cursorActiveCount: cursorActive.count,
+            latestActivityKind: latestActivity?.kind,
+            latestActivityModule: latestActivity?.module,
+            latestActivityDetail: latestActivity?.detail,
+            lastActivityAt: lastAt ?? latestActivity?.timestamp
+        )
+    }
+}

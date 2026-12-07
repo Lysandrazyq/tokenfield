@@ -1,0 +1,12 @@
+{
+  "version": "1.0.0",
+  "build": 6,
+  "releasedAt": "2026-12-06",
+  "downloadURL": "https://github.com/Lysandrazyq/tokenfield/releases/latest/download/Tokenfield-1.0.0-macOS-arm64.dmg",
+  "sha256": "7d885e0dbfed872122f87601ca3a081c6e8c40e6ad4f01e554748b07c5e80671",
+  "notes": [
+    "Tokenfield v1.0.0 首个开源正式版：支持 Claude Code / Codex / Gemini CLI / Cursor / Antigravity 五源菜单栏实时胶囊与 5h/7d 双弧额度环",
+    "纯本地生成 500×312 等高明暗 GitHub 主页双卡片，支持自定义展示 Agent / 7–180 天 / 4 套配色 / 柱状图与热力格 / 连续活跃 Streak、一键导出 @2x 高清 PNG 与只读 Git 连通测试",
+    "全端原生苹果风中/英双语界面，纯本地只读、零对话上传、不接触任何 Git 凭据"
+  ]
+}
