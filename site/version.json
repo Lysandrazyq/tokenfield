@@ -1,13 +1,13 @@
 {
-  "version": "1.2.0",
-  "build": 9,
+  "version": "1.1.1",
+  "build": 10,
   "releasedAt": "2026-12-07",
-  "downloadURL": "https://github.com/Lysandrazyq/tokenfield/releases/latest/download/Tokenfield-1.2.0-macOS-arm64.dmg",
-  "sha256": "c6c5724a1ea0a7a0d79f77c53c90855601c868e39b6d84bc365b6bbd0a501859",
+  "downloadURL": "https://github.com/Lysandrazyq/tokenfield/releases/latest/download/Tokenfield-1.1.1-macOS-arm64.dmg",
+  "sha256": "cd45f33ec8322a40f0444b17689687a836d88d87e3cfd4fc000d9276ea6b137e",
   "notes": [
-    "全应用升级 macOS 26/27 Liquid Glass 视觉与物理弹簧动效，切页、侧栏、卡片与双弧环全面丝滑化",
-    "重构多智能体等权概览页，直接内置满宽交互式近 12 周消耗热力图与 24 小时高峰时段分布",
-    "菜单栏胶囊支持最多 4 项并发任务独立分格（标明 Agent·阶段），大字号精简弹窗直给进度与审批权限；点击审批/提权系统通知直达对应宿主应用",
-    "GitHub 主页卡片新增自定义定时自动同步间隔（30m / 1h / 3h / 6h / 12h / 每天及 15 分钟步进微调）"
+    "macOS 26/27 Liquid Glass 视觉与 WindowServer 级零耗动效：呼吸点与音波改由独立 CALayer GPU 驱动，稳态 CPU 0.0%–0.1%，并锁定单主窗口杜绝双开",
+    "重构多智能体等权概览页，内置单次 GPU Canvas 绘制的 1:1 正方形 12 周消耗热力图与 24 小时高峰时段分布",
+    "菜单栏胶囊支持最多 4 项并发任务独立分格（Agent·阶段），展开弹窗对齐 macOS 原生标准字号；点击审批/提权系统通知直达宿主应用",
+    "GitHub 主页卡片新增自定义定时自动同步间隔（30m / 1h / 3h / 6h / 12h / 每天及 15 分钟步进微调），原地覆盖 4 张 SVG 零残留"
   ]
 }

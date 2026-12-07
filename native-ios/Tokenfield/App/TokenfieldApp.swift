@@ -58,12 +58,8 @@ private final class TokenfieldApplicationDelegate: NSObject, NSApplicationDelega
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            bringMainWindowToFront()
-        } else {
-            NSApp.activate(ignoringOtherApps: true)
-        }
-        return true
+        bringMainWindowToFront()
+        return false
     }
 
     private func hideInitialMainWindowsForBackgroundLaunch() {
@@ -458,8 +454,9 @@ struct TokenfieldApp: App {
     }
 
     var body: some Scene {
-        WindowGroup(id: "tokenfield-main") {
-            #if DEBUG && os(macOS)
+        #if os(macOS)
+        Window("额度终端", id: "tokenfield-main") {
+            #if DEBUG
             if Bundle.main.bundleIdentifier == "space.lysandra.quotakeeper.localrun",
                ProcessInfo.processInfo.environment["TOKENFIELD_PREVIEW_SCREEN"] == "quota-trend" {
                 CodexQuotaTrendPreviewHost()
@@ -470,9 +467,12 @@ struct TokenfieldApp: App {
             mainWindow
             #endif
         }
-        #if os(macOS)
         .defaultSize(width: 1100, height: 780)
         .commands { DesktopCommands() }
+        #else
+        WindowGroup(id: "tokenfield-main") {
+            mainWindow
+        }
         #endif
     }
 

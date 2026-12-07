@@ -2,8 +2,10 @@
 import SwiftUI
 import TokenfieldCore
 
-/// Full-width, interactive macOS 26/27 Liquid Glass 12-week consumption heatmap + 24h peak bar strip.
-/// Shared across Overview (both Open Source & Pro) and API Budget Center (Pro).
+/// High-performance GPU Canvas 12-week consumption heatmap (strict 1:1 square cells) + 24h peak bar strip.
+/// - Caches `QuotaHeatmapEngine.build(...)` off main thread keyed by data fingerprint (0 main-thread stall)
+/// - Renders all 84 square cells (1:1 like GitHub/Codex) and 24 hourly bars in two single-pass GPU `Canvas` draws
+/// - Uses O(1) continuous hover hit-testing for crisp, zero-lag readouts
 struct ActivityHeatmapCard: View {
     let observations: [CodexQuotaObservation]
     let usages: [Usage]
@@ -13,31 +15,55 @@ struct ActivityHeatmapCard: View {
     var onOpenTrends: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hoveredCell: HeatmapDayCell?
-    @State private var hoveredHour: PeakHourBucket?
+    @State private var cachedSummary: QuotaHeatmapSummary?
+    @State private var hoveredCellIndex: Int?
+    @State private var hoveredHourIndex: Int?
+
+    private static let squareSize: CGFloat = 16.5
+    private static let squareGap: CGFloat = 4.5
+    private static let gridRows: Int = 7
+    private static let defaultWeeks: Int = 12
+
+    private var dataSignature: String {
+        let dayKey = DateCodec.day(now)
+        let obsLast = observations.last?.reportedAt.timeIntervalSince1970 ?? 0
+        let usageLast = usages.last?.id ?? 0
+        return "\(dayKey)|\(observations.count)|\(Int(obsLast))|\(usages.count)|\(usageLast)"
+    }
+
+    private var summary: QuotaHeatmapSummary {
+        cachedSummary ?? QuotaHeatmapSummary(
+            generatedAt: now,
+            weeks: Self.defaultWeeks,
+            cells: [],
+            hourlyDistribution: (0..<24).map { PeakHourBucket(hour: $0, activityScore: 0) },
+            activeDaysCount: 0,
+            currentStreakDays: 0,
+            totalCapHits: 0,
+            peakHourLabel: nil
+        )
+    }
 
     var body: some View {
-        let summary = QuotaHeatmapEngine.build(
-            observations: observations,
-            usages: usages,
-            weeks: 12,
-            now: now
-        )
-        let columns: [[HeatmapDayCell]] = stride(from: 0, to: summary.cells.count, by: 7).map { idx in
-            Array(summary.cells[idx..<min(idx + 7, summary.cells.count)])
-        }
-        let maxHour = max(summary.hourlyDistribution.map(\.activityScore).max() ?? 0, 1)
+        let current = summary
+        let hoveredCell: HeatmapDayCell? = {
+            guard let idx = hoveredCellIndex, idx >= 0, idx < current.cells.count else { return nil }
+            return current.cells[idx]
+        }()
+        let hoveredHour: PeakHourBucket? = {
+            guard let idx = hoveredHourIndex, idx >= 0, idx < current.hourlyDistribution.count else { return nil }
+            return current.hourlyDistribution[idx]
+        }()
 
-        ContinuumCard(padding: 22, cornerRadius: 22, interactive: false) {
+        ContinuumCard(padding: 20, cornerRadius: 20, interactive: false) {
             // Header + Hover Readout + Legend
-            HStack(alignment: .center, spacing: 12) {
-                HStack(spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                HStack(spacing: 7) {
                     Image(systemName: "square.grid.3x3.fill")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(BrandPalette.accent)
                     Text(LocalizedStringKey(title))
-                        .font(.headline.weight(.bold))
+                        .font(.headline)
                         .foregroundStyle(.primary)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -47,26 +73,21 @@ struct ActivityHeatmapCard: View {
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(BrandPalette.accent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 3.5)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
                         .background(BrandPalette.accent.opacity(0.12), in: Capsule())
-                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
                 }
 
                 Spacer(minLength: 8)
 
                 HStack(spacing: 4) {
-                    Text("低")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Text("低").font(.caption2).foregroundStyle(.secondary)
                     ForEach(0..<5, id: \.self) { level in
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                             .fill(cellColor(level))
-                            .frame(width: 11, height: 11)
+                            .frame(width: 10, height: 10)
                     }
-                    Text("高")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Text("高").font(.caption2).foregroundStyle(.secondary)
                 }
 
                 if let onOpenTrends {
@@ -80,28 +101,27 @@ struct ActivityHeatmapCard: View {
                         .foregroundStyle(BrandPalette.accent)
                     }
                     .buttonStyle(.plain)
-                    .padding(.leading, 6)
+                    .padding(.leading, 4)
                 }
             }
-            .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: hoveredCell?.id)
 
-            // Compact 4-Metric Strip (zero card-in-card clutter)
+            // Compact 4-Metric Strip
             CraftMetricStrip(items: [
                 CraftMetricItem(
                     "近 12 周活跃",
-                    value: "\(summary.activeDaysCount) 天",
-                    detail: "连续活跃 \(summary.currentStreakDays) 天",
+                    value: "\(current.activeDaysCount) 天",
+                    detail: "连续活跃 \(current.currentStreakDays) 天",
                     tone: BrandPalette.accent
                 ),
                 CraftMetricItem(
                     "窗口触顶",
-                    value: "\(summary.totalCapHits) 次",
+                    value: "\(current.totalCapHits) 次",
                     detail: "剩余 ≤5% 或撞墙",
-                    tone: summary.totalCapHits > 0 ? BrandPalette.warning : .primary
+                    tone: current.totalCapHits > 0 ? BrandPalette.warning : .primary
                 ),
                 CraftMetricItem(
                     "主力高峰时段",
-                    value: summary.peakHourLabel ?? "待统计",
+                    value: current.peakHourLabel ?? "待统计",
                     detail: "按小时自动归集",
                     tone: .primary
                 ),
@@ -113,110 +133,202 @@ struct ActivityHeatmapCard: View {
                 )
             ])
 
-            // Adaptive Full-Width 12-Week Grid (eliminates huge right-side empty void)
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .trailing, spacing: 5) {
-                    ForEach(["一", "", "三", "", "五", "", "日"], id: \.self) { label in
-                        Text(label)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.tertiary)
-                            .frame(maxHeight: .infinity)
-                    }
-                }
-                .frame(width: 14)
-
-                HStack(spacing: 5) {
-                    ForEach(Array(columns.enumerated()), id: \.offset) { _, week in
-                        VStack(spacing: 5) {
-                            ForEach(week) { cell in
-                                let isHovered = hoveredCell?.id == cell.id
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(cellColor(cell.level))
-                                    .aspectRatio(1.45, contentMode: .fit)
-                                    .frame(minHeight: 16, maxHeight: 24)
-                                    .overlay {
-                                        if isHovered {
-                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                                .strokeBorder(Color.white.opacity(scheme == .dark ? 0.85 : 0.95), lineWidth: 1.4)
-                                        } else if cell.capHits > 0 {
-                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                                .strokeBorder(BrandPalette.warning.opacity(0.75), lineWidth: 1)
-                                        }
-                                    }
-                                    .scaleEffect(isHovered && !reduceMotion ? 1.14 : 1.0)
-                                    .zIndex(isHovered ? 2 : 0)
-                                    .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: isHovered)
-                                    .onHover { hovering in
-                                        if hovering {
-                                            hoveredCell = cell
-                                        } else if hoveredCell?.id == cell.id {
-                                            hoveredCell = nil
-                                        }
-                                    }
-                                    .help("\(cell.id) · 消耗指数 \(Int(cell.score.rounded()))\(cell.capHits > 0 ? " · 触顶 \(cell.capHits) 次" : "")")
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity)
-
+            // Main Visual Area: Strict 1:1 Square 12-Week Grid (+ side-by-side 24h Distribution on wide windows)
             if showHourlyDistribution {
-                Rectangle()
-                    .fill(BrandPalette.hairline(increasedContrast: false))
-                    .frame(height: 1)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: 20) {
+                        squareHeatmapBlock(current: current)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("24 小时高峰时段分布")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if let h = hoveredHour {
-                            Text(String(format: "%02d:00–%02d:00 · 活跃指数 %d", h.hour, (h.hour + 1) % 24, Int(h.activityScore.rounded())))
-                                .font(.caption.weight(.semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(BrandPalette.accent)
-                                .transition(.opacity)
-                        }
-                    }
-                    .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: hoveredHour?.hour)
+                        Rectangle()
+                            .fill(BrandPalette.hairline(increasedContrast: false))
+                            .frame(width: 1)
+                            .frame(height: gridHeight)
 
-                    HStack(alignment: .bottom, spacing: 5) {
-                        ForEach(summary.hourlyDistribution) { bucket in
-                            let ratio = bucket.activityScore > 0 ? max(0.10, bucket.activityScore / maxHour) : 0.05
-                            let isHovered = hoveredHour?.hour == bucket.hour
-                            VStack(spacing: 4) {
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(barColor(bucket: bucket, maxHour: maxHour, isHovered: isHovered))
-                                    .frame(height: max(4, 52 * ratio))
-                                    .scaleEffect(y: isHovered && !reduceMotion ? 1.06 : 1.0, anchor: .bottom)
-                                    .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: isHovered)
-                                if bucket.hour % 3 == 0 {
-                                    Text("\(bucket.hour)")
-                                        .font(.system(size: 10, weight: isHovered ? .semibold : .regular))
-                                        .monospacedDigit()
-                                        .foregroundStyle(isHovered ? Color.primary : Color.secondary)
-                                } else {
-                                    Text(" ")
-                                        .font(.system(size: 10))
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .contentShape(Rectangle())
-                            .onHover { hovering in
-                                if hovering {
-                                    hoveredHour = bucket
-                                } else if hoveredHour?.hour == bucket.hour {
-                                    hoveredHour = nil
-                                }
-                            }
-                        }
+                        hourlyDistributionBlock(current: current, hoveredHour: hoveredHour, chartHeight: gridHeight - 42)
+                            .frame(minWidth: 270, maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(height: 70, alignment: .bottom)
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        squareHeatmapBlock(current: current)
+
+                        Rectangle()
+                            .fill(BrandPalette.hairline(increasedContrast: false))
+                            .frame(height: 1)
+
+                        hourlyDistributionBlock(current: current, hoveredHour: hoveredHour, chartHeight: 58)
+                    }
+                }
+            } else {
+                squareHeatmapBlock(current: current)
+            }
+        }
+        .task(id: dataSignature) {
+            let obs = observations
+            let usg = usages
+            let ref = now
+            let built = await Task.detached(priority: .utility) {
+                QuotaHeatmapEngine.build(observations: obs, usages: usg, weeks: 12, now: ref)
+            }.value
+            cachedSummary = built
+        }
+    }
+
+    private var gridHeight: CGFloat {
+        CGFloat(Self.gridRows) * Self.squareSize + CGFloat(Self.gridRows - 1) * Self.squareGap
+    }
+
+    private func squareHeatmapBlock(current: QuotaHeatmapSummary) -> some View {
+        let weeksCount = max(Self.defaultWeeks, (current.cells.count + 6) / 7)
+        let cell = Self.squareSize
+        let gap = Self.squareGap
+        let totalW = CGFloat(weeksCount) * cell + CGFloat(weeksCount - 1) * gap
+        let totalH = gridHeight
+
+        return HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .trailing, spacing: gap) {
+                ForEach(0..<Self.gridRows, id: \.self) { row in
+                    let label = row == 0 ? "一" : (row == 2 ? "三" : (row == 4 ? "五" : (row == 6 ? "日" : "")))
+                    Text(label)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .frame(height: cell, alignment: .center)
                 }
             }
+            .frame(width: 14, height: totalH)
+
+            Canvas { ctx, _ in
+                if current.cells.isEmpty {
+                    for idx in 0..<(weeksCount * Self.gridRows) {
+                        let col = idx / Self.gridRows
+                        let row = idx % Self.gridRows
+                        let rect = CGRect(
+                            x: CGFloat(col) * (cell + gap),
+                            y: CGFloat(row) * (cell + gap),
+                            width: cell,
+                            height: cell
+                        )
+                        ctx.fill(Path(roundedRect: rect, cornerRadius: 4, style: .continuous), with: .color(cellColor(0)))
+                    }
+                } else {
+                    for (idx, item) in current.cells.enumerated() {
+                        let col = idx / Self.gridRows
+                        let row = idx % Self.gridRows
+                        let rect = CGRect(
+                            x: CGFloat(col) * (cell + gap),
+                            y: CGFloat(row) * (cell + gap),
+                            width: cell,
+                            height: cell
+                        )
+                        let path = Path(roundedRect: rect, cornerRadius: 4, style: .continuous)
+                        ctx.fill(path, with: .color(cellColor(item.level)))
+                        if hoveredCellIndex == idx {
+                            ctx.stroke(
+                                path,
+                                with: .color(scheme == .dark ? .white.opacity(0.92) : BrandPalette.accent),
+                                lineWidth: 1.5
+                            )
+                        } else if item.capHits > 0 {
+                            ctx.stroke(path, with: .color(BrandPalette.warning.opacity(0.85)), lineWidth: 1)
+                        }
+                    }
+                }
+            }
+            .frame(width: totalW, height: totalH)
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let pt):
+                    let stride = cell + gap
+                    let col = Int(pt.x / stride)
+                    let row = Int(pt.y / stride)
+                    let inCellX = pt.x - CGFloat(col) * stride <= cell
+                    let inCellY = pt.y - CGFloat(row) * stride <= cell
+                    if col >= 0, col < weeksCount, row >= 0, row < Self.gridRows, inCellX, inCellY {
+                        let idx = col * Self.gridRows + row
+                        if idx < current.cells.count {
+                            if hoveredCellIndex != idx { hoveredCellIndex = idx }
+                        } else {
+                            hoveredCellIndex = nil
+                        }
+                    } else {
+                        hoveredCellIndex = nil
+                    }
+                case .ended:
+                    hoveredCellIndex = nil
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    private func hourlyDistributionBlock(
+        current: QuotaHeatmapSummary,
+        hoveredHour: PeakHourBucket?,
+        chartHeight: CGFloat
+    ) -> some View {
+        let chartH = max(48, chartHeight)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("24 小时高峰时段分布")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let h = hoveredHour {
+                    Text(String(format: "%02d:00–%02d:00 · 活跃指数 %d", h.hour, (h.hour + 1) % 24, Int(h.activityScore.rounded())))
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(BrandPalette.accent)
+                }
+            }
+
+            GeometryReader { geo in
+                let buckets = current.hourlyDistribution
+                let count = max(1, buckets.count)
+                let maxScore = max(buckets.map(\.activityScore).max() ?? 0, 1)
+                let gap: CGFloat = 4
+                let barW = max(4, (geo.size.width - gap * CGFloat(count - 1)) / CGFloat(count))
+
+                VStack(spacing: 4) {
+                    Canvas { ctx, _ in
+                        for (idx, bucket) in buckets.enumerated() {
+                            let ratio = bucket.activityScore > 0 ? max(0.10, bucket.activityScore / maxScore) : 0.06
+                            let h = max(3, chartH * ratio)
+                            let rect = CGRect(
+                                x: CGFloat(idx) * (barW + gap),
+                                y: chartH - h,
+                                width: barW,
+                                height: h
+                            )
+                            let path = Path(roundedRect: rect, cornerRadius: 3.5, style: .continuous)
+                            ctx.fill(path, with: .color(barColor(bucket: bucket, maxScore: maxScore, isHovered: hoveredHourIndex == idx)))
+                        }
+                    }
+                    .frame(height: chartH)
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let pt):
+                            let idx = Int(pt.x / (barW + gap))
+                            if idx >= 0, idx < buckets.count {
+                                if hoveredHourIndex != idx { hoveredHourIndex = idx }
+                            } else {
+                                hoveredHourIndex = nil
+                            }
+                        case .ended:
+                            hoveredHourIndex = nil
+                        }
+                    }
+
+                    HStack(spacing: 0) {
+                        ForEach([0, 3, 6, 9, 12, 15, 18, 21], id: \.self) { hour in
+                            Text("\(hour)")
+                                .font(.caption2)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            .frame(height: chartH + 18)
         }
     }
 
@@ -230,14 +342,14 @@ struct ActivityHeatmapCard: View {
         }
     }
 
-    private func barColor(bucket: PeakHourBucket, maxHour: Double, isHovered: Bool) -> Color {
+    private func barColor(bucket: PeakHourBucket, maxScore: Double, isHovered: Bool) -> Color {
         guard bucket.activityScore > 0 else {
             return Color.primary.opacity(scheme == .dark ? 0.09 : 0.06)
         }
         if isHovered { return BrandPalette.accent }
-        return bucket.activityScore >= maxHour * 0.75
+        return bucket.activityScore >= maxScore * 0.75
             ? BrandPalette.accent
-            : BrandPalette.accent.opacity(0.58)
+            : BrandPalette.accent.opacity(0.56)
     }
 }
 #endif

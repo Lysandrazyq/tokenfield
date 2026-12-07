@@ -766,22 +766,16 @@ private struct ContinuumSidebarItem: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if isSelected {
-                    if #available(macOS 26.0, *) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(BrandPalette.accent.opacity(scheme == .dark ? 0.16 : 0.10))
-                            .glassEffect(.regular.tint(BrandPalette.accent.opacity(0.18)).interactive(), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .matchedGeometryEffect(id: "sidebar-active-bg", in: namespace)
-                    } else {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(BrandPalette.accent.opacity(scheme == .dark ? 0.20 : 0.12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(BrandPalette.accent.opacity(scheme == .dark ? 0.28 : 0.18), lineWidth: 0.75)
-                            )
-                            .matchedGeometryEffect(id: "sidebar-active-bg", in: namespace)
-                    }
+                    // Clean translucent accent pill inside system glass sidebar (avoids glass-on-glass GPU cost).
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(BrandPalette.accent.opacity(scheme == .dark ? 0.22 : 0.13))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(BrandPalette.accent.opacity(scheme == .dark ? 0.32 : 0.20), lineWidth: 0.75)
+                        )
+                        .matchedGeometryEffect(id: "sidebar-active-bg", in: namespace)
                 } else if isHovered {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(Color.primary.opacity(scheme == .dark ? 0.08 : 0.055))
                 }
             }

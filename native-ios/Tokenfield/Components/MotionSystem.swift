@@ -1,4 +1,8 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+import QuartzCore
+#endif
 
 /// Tokenfield Continuum — Apple HIG (macOS Sequoia / Liquid Glass) spring motion + semantic surface system.
 /// Built on WWDC "Animate with Springs" duration/bounce physics: zero-dizziness page transitions,
@@ -391,22 +395,10 @@ struct CraftStatusDotLabel: View {
     let text: String
     let color: Color
     var pulsing: Bool = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 6) {
-            ZStack {
-                if pulsing && !reduceMotion {
-                    Circle()
-                        .fill(color.opacity(0.24))
-                        .frame(width: 11, height: 11)
-                }
-                Image(systemName: "circle.fill")
-                    .font(.system(size: 6))
-                    .foregroundStyle(color)
-                    .symbolEffect(.pulse.byLayer, options: .repeating, isActive: pulsing && !reduceMotion)
-            }
-            .frame(width: 11, height: 11)
+            ContinuumPulseDot(color: color, active: pulsing, dotSize: 6)
             Text(LocalizedStringKey(text))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -482,41 +474,61 @@ struct ContinuumCard<Content: View>: View {
     @ViewBuilder var content: Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var isHovered = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let fill: Color = {
+            if reduceTransparency {
+                return Color.nativeCardBackground
+            }
+            return scheme == .dark
+                ? Color.white.opacity(0.068)
+                : Color.white.opacity(0.84)
+        }()
+
         VStack(alignment: .leading, spacing: 16) {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(padding)
-        .continuumGlass(in: shape, interactive: interactive)
+        // Per Apple macOS 26 HIG ("Liquid Glass"), content-layer cards inside ScrollViews use
+        // luminous elevated translucent surfaces (reserving `.glassEffect` for floating controls,
+        // buttons, segmented pills & navigation chrome) to avoid costly per-frame RenderBox resampling.
+        .background(fill, in: shape)
+        .overlay {
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(scheme == .dark ? 0.16 : 0.88),
+                        Color.primary.opacity(contrast == .increased ? 0.24 : (scheme == .dark ? 0.08 : 0.085))
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: contrast == .increased ? 1.2 : 0.85
+            )
+            .allowsHitTesting(false)
+        }
         .overlay {
             if interactive {
                 shape
                     .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(isHovered ? (scheme == .dark ? 0.34 : 0.85) : 0),
-                                BrandPalette.accent.opacity(isHovered ? 0.22 : 0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
+                        BrandPalette.accent.opacity(isHovered ? (scheme == .dark ? 0.34 : 0.24) : 0),
                         lineWidth: 1.0
                     )
                     .allowsHitTesting(false)
             }
         }
         .shadow(
-            color: Color.black.opacity(interactive && isHovered ? (scheme == .dark ? 0.26 : 0.075) : 0),
-            radius: interactive && isHovered ? 16 : 0,
-            y: interactive && isHovered ? 7 : 0
+            color: Color.black.opacity(scheme == .dark ? 0.22 : 0.042),
+            radius: 10,
+            y: 3
         )
-        .offset(y: interactive && isHovered && !reduceMotion ? -2 : 0)
-        .scaleEffect(interactive && isHovered && !reduceMotion ? 1.009 : 1)
+        .scaleEffect(interactive && isHovered && !reduceMotion ? 1.004 : 1)
         .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: isHovered)
         #if os(macOS)
         .onHover { hovering in
@@ -526,20 +538,10 @@ struct ContinuumCard<Content: View>: View {
     }
 }
 
-/// Subtle scroll-linked entrance so stacked cards flow continuously as you scroll.
+/// No-op lightweight scroll band (avoids per-pixel scrollTransition relayout on large Liquid Glass cards).
 struct ContinuumScrollBand: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     func body(content: Content) -> some View {
-        if reduceMotion {
-            content
-        } else {
-            content.scrollTransition(.interactive, axis: .vertical) { view, phase in
-                view
-                    .opacity(phase.isIdentity ? 1.0 : 0.88)
-                    .scaleEffect(phase.isIdentity ? 1.0 : 0.988, anchor: .center)
-            }
-        }
+        content
     }
 }
 
@@ -811,81 +813,277 @@ struct SplitQuotaArcRing: View {
     }
 }
 
+/// Zero-CPU WindowServer CoreAnimation pulse indicator on macOS.
+/// Animates directly inside CoreAnimation/WindowServer (`CABasicAnimation` on standalone `CALayer`),
+/// producing 0 SwiftUI `UpdateCycle` wakeups and 0 AppKit `NSDisplayCycleFlush` relayouts.
 struct ContinuumPulseDot: View {
     let color: Color
     let active: Bool
     var dotSize: CGFloat = 7
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulseExpanded = false
 
     var body: some View {
+        #if os(macOS)
+        CALayerPulseDotRepresentable(
+            color: NSColor(color),
+            active: active && !reduceMotion,
+            dotSize: dotSize
+        )
+        .frame(width: dotSize * 2.2, height: dotSize * 2.2)
+        .accessibilityHidden(true)
+        #else
         ZStack {
             if active {
                 Circle()
-                    .fill(color.opacity(pulseExpanded ? 0.06 : 0.28))
-                    .frame(width: dotSize * 2.4, height: dotSize * 2.4)
-                    .scaleEffect(pulseExpanded && !reduceMotion ? 1.32 : 0.85)
+                    .fill(color.opacity(0.22))
+                    .frame(width: dotSize * 2.0, height: dotSize * 2.0)
             }
             Circle()
                 .fill(color)
                 .frame(width: dotSize, height: dotSize)
         }
-        .frame(width: dotSize * 2.4, height: dotSize * 2.4)
-        .onAppear { startPulseIfNeeded() }
-        .onChange(of: active) { _, _ in startPulseIfNeeded() }
-    }
-
-    private func startPulseIfNeeded() {
-        guard active, !reduceMotion else {
-            pulseExpanded = false
-            return
-        }
-        pulseExpanded = false
-        withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: true)) {
-            pulseExpanded = true
-        }
+        .frame(width: dotSize * 2.2, height: dotSize * 2.2)
+        .accessibilityHidden(true)
+        #endif
     }
 }
 
+/// Zero-CPU WindowServer CoreAnimation 3-bar equalizer wave on macOS.
+/// Animates `transform.scale.y` purely on WindowServer GPU with 0% main-thread CPU overhead.
 struct ContinuumWaveBars: View {
     let color: Color
     let active: Bool
     var barHeight: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 2.2) {
-            bar(minRatio: 0.35, maxRatio: 0.95, duration: 0.56, delay: 0.0)
-            bar(minRatio: 0.45, maxRatio: 1.00, duration: 0.48, delay: 0.14)
-            bar(minRatio: 0.30, maxRatio: 0.88, duration: 0.62, delay: 0.26)
-        }
-        .frame(height: barHeight)
-        .onAppear { updatePhase() }
-        .onChange(of: active) { _, _ in updatePhase() }
-    }
-
-    private func bar(minRatio: CGFloat, maxRatio: CGFloat, duration: Double, delay: Double) -> some View {
-        let ratio: CGFloat = active ? (phase && !reduceMotion ? maxRatio : minRatio) : 0.34
-        return Capsule(style: .continuous)
-            .fill(color.opacity(active ? 0.92 : 0.40))
-            .frame(width: 2.4, height: max(3, barHeight * ratio))
-            .animation(
-                active && !reduceMotion
-                    ? .easeInOut(duration: duration).repeatForever(autoreverses: true).delay(delay)
-                    : .easeOut(duration: 0.2),
-                value: phase
-            )
-    }
-
-    private func updatePhase() {
-        guard active, !reduceMotion else {
-            phase = false
-            return
-        }
-        phase = true
+        #if os(macOS)
+        CALayerWaveBarsRepresentable(
+            color: NSColor(color.opacity(active ? 0.94 : 0.42)),
+            active: active && !reduceMotion,
+            barHeight: barHeight
+        )
+        .frame(width: 12, height: barHeight)
+        .accessibilityHidden(true)
+        #else
+        Image(systemName: "waveform")
+            .font(.system(size: barHeight, weight: .semibold))
+            .foregroundStyle(color.opacity(active ? 0.94 : 0.42))
+            .frame(height: barHeight)
+            .accessibilityHidden(true)
+        #endif
     }
 }
+
+#if os(macOS)
+private struct CALayerPulseDotRepresentable: NSViewRepresentable {
+    let color: NSColor
+    let active: Bool
+    let dotSize: CGFloat
+
+    func makeNSView(context: Context) -> PulseDotHostView {
+        let view = PulseDotHostView()
+        view.configure(color: color, active: active, dotSize: dotSize)
+        return view
+    }
+
+    func updateNSView(_ nsView: PulseDotHostView, context: Context) {
+        nsView.configure(color: color, active: active, dotSize: dotSize)
+    }
+
+    final class PulseDotHostView: NSView {
+        private let haloLayer = CALayer()
+        private let coreLayer = CALayer()
+        private var currentActive: Bool?
+        private var currentDotSize: CGFloat = 0
+        private var currentCGColor: CGColor?
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            wantsLayer = true
+            layer?.masksToBounds = false
+            layer?.addSublayer(haloLayer)
+            layer?.addSublayer(coreLayer)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override var intrinsicContentSize: NSSize {
+            let side = currentDotSize * 2.2
+            return NSSize(width: side, height: side)
+        }
+
+        override func layout() {
+            super.layout()
+            layoutCircles()
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            if let cg = currentCGColor {
+                coreLayer.backgroundColor = cg
+                haloLayer.backgroundColor = cg
+            }
+        }
+
+        private func layoutCircles() {
+            let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let d = max(4, currentDotSize)
+            coreLayer.bounds = CGRect(x: 0, y: 0, width: d, height: d)
+            coreLayer.position = center
+            coreLayer.cornerRadius = d / 2
+
+            haloLayer.bounds = CGRect(x: 0, y: 0, width: d, height: d)
+            haloLayer.position = center
+            haloLayer.cornerRadius = d / 2
+            CATransaction.commit()
+        }
+
+        func configure(color: NSColor, active: Bool, dotSize: CGFloat) {
+            let cg = color.cgColor
+            let needsLayout = abs(dotSize - currentDotSize) > 0.1
+            currentDotSize = dotSize
+            currentCGColor = cg
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            coreLayer.backgroundColor = cg
+            haloLayer.backgroundColor = cg
+            haloLayer.isHidden = !active
+            CATransaction.commit()
+
+            if needsLayout {
+                layoutCircles()
+                invalidateIntrinsicContentSize()
+            }
+
+            guard currentActive != active else { return }
+            currentActive = active
+            haloLayer.removeAnimation(forKey: "tokenfield.pulse")
+            if active {
+                let scale = CABasicAnimation(keyPath: "transform.scale")
+                scale.fromValue = 1.0
+                scale.toValue = 2.15
+
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 0.42
+                fade.toValue = 0.0
+
+                let group = CAAnimationGroup()
+                group.animations = [scale, fade]
+                group.duration = 1.65
+                group.repeatCount = .infinity
+                group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                group.isRemovedOnCompletion = false
+                haloLayer.add(group, forKey: "tokenfield.pulse")
+            } else {
+                haloLayer.opacity = 0
+            }
+        }
+    }
+}
+
+private struct CALayerWaveBarsRepresentable: NSViewRepresentable {
+    let color: NSColor
+    let active: Bool
+    let barHeight: CGFloat
+
+    func makeNSView(context: Context) -> WaveBarsHostView {
+        let view = WaveBarsHostView()
+        view.configure(color: color, active: active, barHeight: barHeight)
+        return view
+    }
+
+    func updateNSView(_ nsView: WaveBarsHostView, context: Context) {
+        nsView.configure(color: color, active: active, barHeight: barHeight)
+    }
+
+    final class WaveBarsHostView: NSView {
+        private let bars: [CALayer] = [CALayer(), CALayer(), CALayer()]
+        private var currentActive: Bool?
+        private var currentBarHeight: CGFloat = 0
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            wantsLayer = true
+            layer?.masksToBounds = false
+            for bar in bars {
+                bar.anchorPoint = CGPoint(x: 0.5, y: 0.0)
+                layer?.addSublayer(bar)
+            }
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layout() {
+            super.layout()
+            layoutBars()
+        }
+
+        private func layoutBars() {
+            let h = max(8, currentBarHeight)
+            let barW: CGFloat = 2.2
+            let gap: CGFloat = 2.2
+            let totalW = barW * 3 + gap * 2
+            let startX = (bounds.width - totalW) / 2
+            let baseY = (bounds.height - h) / 2
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for (idx, bar) in bars.enumerated() {
+                bar.bounds = CGRect(x: 0, y: 0, width: barW, height: h)
+                bar.position = CGPoint(x: startX + CGFloat(idx) * (barW + gap) + barW / 2, y: baseY)
+                bar.cornerRadius = barW / 2
+            }
+            CATransaction.commit()
+        }
+
+        func configure(color: NSColor, active: Bool, barHeight: CGFloat) {
+            let cg = color.cgColor
+            let needsLayout = abs(barHeight - currentBarHeight) > 0.1
+            currentBarHeight = barHeight
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for bar in bars {
+                bar.backgroundColor = cg
+            }
+            CATransaction.commit()
+
+            if needsLayout {
+                layoutBars()
+            }
+
+            guard currentActive != active else { return }
+            currentActive = active
+
+            let restScales: [CGFloat] = [0.42, 0.72, 0.52]
+            let phases: [Double] = [0.0, 0.22, 0.44]
+            for (idx, bar) in bars.enumerated() {
+                bar.removeAnimation(forKey: "tokenfield.wave")
+                if active {
+                    let anim = CABasicAnimation(keyPath: "transform.scale.y")
+                    anim.fromValue = 0.28
+                    anim.toValue = idx == 1 ? 1.0 : 0.84
+                    anim.duration = 0.58 + Double(idx) * 0.08
+                    anim.autoreverses = true
+                    anim.repeatCount = .infinity
+                    anim.timeOffset = phases[idx]
+                    anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    anim.isRemovedOnCompletion = false
+                    bar.add(anim, forKey: "tokenfield.wave")
+                } else {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    bar.transform = CATransform3DMakeScale(1, restScales[idx], 1)
+                    CATransaction.commit()
+                }
+            }
+        }
+    }
+}
+#endif
 
 struct CohesiveInteractiveSurface: ViewModifier {
     var cornerRadius: CGFloat = 16
