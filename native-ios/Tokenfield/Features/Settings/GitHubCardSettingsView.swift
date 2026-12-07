@@ -131,12 +131,12 @@ struct GitHubCardSettingsView: View {
                 Text("目标仓库（owner/repo）")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                TextField("owner/repo", text: publisher.config.repository)
+                TextField(GitHubCardConfig.defaultRepository, text: publisher.config.repository)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.subheadline, design: .monospaced))
                     .accessibilityIdentifier("settings.github-card.repository")
                 if !repoValid {
-                    Text("请输入有效的 owner/repo 格式，例如 yourname/yourname。")
+                    Text("请输入有效的 owner/repo 格式，例如 Lysandrazyq/Lysandrazyq。")
                         .font(.caption2)
                         .foregroundStyle(BrandPalette.critical)
                 }
@@ -205,22 +205,89 @@ struct GitHubCardSettingsView: View {
 
             Divider()
 
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("每天自动发布一次")
-                        .font(.subheadline.weight(.medium))
-                    Text("仅在应用运行时生效，每日按本地时区自动检查并发布一次，不创建系统 launchd 后台任务。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("定时自动发布至 GitHub")
+                            .font(.subheadline.weight(.medium))
+                        Text("仅在应用运行时生效，按下方自定义间隔检查更新（数据无变化时不产生空提交），不创建后台守护进程。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 10)
+                    Toggle("定时自动发布至 GitHub", isOn: publisher.config.autoPublishDaily)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(!self.publisher.config.enabled)
+                        .accessibilityIdentifier("settings.github-card.auto-daily")
                 }
-                Spacer(minLength: 10)
-                Toggle("每天自动发布一次", isOn: publisher.config.autoPublishDaily)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(!self.publisher.config.enabled)
-                    .accessibilityIdentifier("settings.github-card.auto-daily")
+
+                if self.publisher.config.autoPublishDaily {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("自动更新间隔")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(GitHubCardConfig.formatAutoPublishInterval(self.publisher.config.clampedAutoPublishIntervalMinutes))
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(BrandPalette.accent)
+                        }
+
+                        HStack(spacing: 6) {
+                            ForEach(GitHubCardConfig.presetAutoPublishIntervals, id: \.self) { mins in
+                                let active = self.publisher.config.clampedAutoPublishIntervalMinutes == mins
+                                let label: String = mins < 60 ? "\(mins) 分钟" : (mins == 1440 ? "每天" : "\(mins / 60) 小时")
+                                Button {
+                                    self.publisher.config.autoPublishIntervalMinutes = mins
+                                } label: {
+                                    Text(LocalizedStringKey(label))
+                                        .font(.caption.weight(active ? .semibold : .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(active ? Color.white : Color.primary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(
+                                            active ? BrandPalette.accent : Color.primary.opacity(0.06),
+                                            in: Capsule()
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Spacer(minLength: 4)
+                            Stepper(
+                                value: Binding(
+                                    get: { self.publisher.config.clampedAutoPublishIntervalMinutes },
+                                    set: { self.publisher.config.autoPublishIntervalMinutes = GitHubCardConfig.clampAutoPublishInterval($0) }
+                                ),
+                                in: GitHubCardConfig.minAutoPublishIntervalMinutes...GitHubCardConfig.maxAutoPublishIntervalMinutes,
+                                step: 15
+                            ) {
+                                Text("微调（15 分钟步进）")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if let lastAt = self.publisher.config.lastPublishedAt {
+                            let nextAt = lastAt.addingTimeInterval(self.publisher.config.autoPublishIntervalSeconds)
+                            let nextText = nextAt <= Date()
+                                ? "即将检查同步"
+                                : "下次预计同步：\(nextAt.formatted(date: .omitted, time: .shortened))"
+                            Text("上次发布：\(lastAt.formatted(date: .abbreviated, time: .shortened)) · \(nextText)")
+                                .font(.caption2)
+                                .monospacedDigit()
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .padding(12)
+                    .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
+            .animation(TokenfieldMotion.interactive(reduceMotion: false), value: self.publisher.config.autoPublishDaily)
         }
     }
 

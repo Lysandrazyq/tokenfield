@@ -4,13 +4,14 @@ import SwiftUI
 /// Built on WWDC "Animate with Springs" duration/bounce physics: zero-dizziness page transitions,
 /// gliding matchedGeometry selection, zero-overshoot gauge arcs, and strict Reduce Motion degradation.
 enum TokenfieldMotion {
-    static let pageSpring = Animation.spring(duration: 0.28, bounce: 0.04)
-    static let selectionSpring = Animation.spring(duration: 0.28, bounce: 0.08)
-    static let islandSpring = Animation.spring(duration: 0.34, bounce: 0.14)
-    static let interactiveSpring = Animation.snappy(duration: 0.20, extraBounce: 0.0)
-    static let meterSpring = Animation.smooth(duration: 0.48, extraBounce: 0.0)
-    static let panelSpring = Animation.spring(duration: 0.30, bounce: 0.04)
-    static let snappySpring = Animation.snappy(duration: 0.20, extraBounce: 0.0)
+    static let pageSpring = Animation.spring(response: 0.42, dampingFraction: 0.84)
+    static let selectionSpring = Animation.spring(response: 0.34, dampingFraction: 0.72)
+    static let islandSpring = Animation.spring(response: 0.38, dampingFraction: 0.74)
+    static let interactiveSpring = Animation.spring(response: 0.28, dampingFraction: 0.72)
+    static let pressSpring = Animation.spring(response: 0.22, dampingFraction: 0.64)
+    static let meterSpring = Animation.spring(response: 0.68, dampingFraction: 0.82)
+    static let panelSpring = Animation.spring(response: 0.34, dampingFraction: 0.78)
+    static let snappySpring = Animation.spring(response: 0.26, dampingFraction: 0.74)
     static let gentleFade = Animation.easeOut(duration: 0.16)
 
     static func page(reduceMotion: Bool) -> Animation? {
@@ -25,6 +26,10 @@ enum TokenfieldMotion {
         reduceMotion ? nil : interactiveSpring
     }
 
+    static func press(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : pressSpring
+    }
+
     static func meter(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : meterSpring
     }
@@ -37,26 +42,69 @@ enum TokenfieldMotion {
         reduceMotion ? gentleFade : panelSpring
     }
 
-    /// Crisp Apple macOS System Settings-style directional transition: silky opacity + subtle 6pt glide, zero scale wobble.
+    static func stagger(index: Int, reduceMotion: Bool) -> Animation? {
+        guard !reduceMotion else { return gentleFade }
+        let delay = min(Double(max(0, index)) * 0.045, 0.28)
+        return Animation.spring(response: 0.44, dampingFraction: 0.80).delay(delay)
+    }
+
+    /// Fluid macOS 26/27 Liquid Glass directional transition: gentle spatial glide + micro depth scale.
     static func stageTransition(forward: Bool, reduceMotion: Bool) -> AnyTransition {
         guard !reduceMotion else { return .opacity }
-        let enterY: CGFloat = forward ? 6 : -6
-        let exitY: CGFloat = forward ? -4 : 4
+        let enterY: CGFloat = forward ? 14 : -14
+        let exitY: CGFloat = forward ? -10 : 10
         return .asymmetric(
-            insertion: .opacity.combined(with: .offset(y: enterY)),
-            removal: .opacity.combined(with: .offset(y: exitY))
+            insertion: .opacity
+                .combined(with: .offset(y: enterY))
+                .combined(with: .scale(scale: 0.985, anchor: .center)),
+            removal: .opacity
+                .combined(with: .offset(y: exitY))
+                .combined(with: .scale(scale: 0.992, anchor: .center))
         )
     }
 
     /// Horizontal sliding continuity for sub-panes (e.g. 实时进度 ↔ 额度趋势).
     static func paneTransition(forward: Bool, reduceMotion: Bool) -> AnyTransition {
         guard !reduceMotion else { return .opacity }
-        let enterX: CGFloat = forward ? 10 : -10
-        let exitX: CGFloat = forward ? -8 : 8
+        let enterX: CGFloat = forward ? 16 : -16
+        let exitX: CGFloat = forward ? -12 : 12
         return .asymmetric(
-            insertion: .opacity.combined(with: .offset(x: enterX)),
-            removal: .opacity.combined(with: .offset(x: exitX))
+            insertion: .opacity
+                .combined(with: .offset(x: enterX))
+                .combined(with: .scale(scale: 0.988, anchor: .center)),
+            removal: .opacity
+                .combined(with: .offset(x: exitX))
         )
+    }
+}
+
+/// Staggered spring entrance so Bento cards glide smoothly into place on first appearance.
+struct ContinuumEntranceModifier: ViewModifier {
+    let index: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(reduceMotion || appeared ? 1 : 0)
+            .offset(y: reduceMotion || appeared ? 0 : 12)
+            .scaleEffect(reduceMotion || appeared ? 1 : 0.982, anchor: .center)
+            .onAppear {
+                guard !appeared else { return }
+                if reduceMotion {
+                    appeared = true
+                } else {
+                    withAnimation(TokenfieldMotion.stagger(index: index, reduceMotion: false)) {
+                        appeared = true
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    func continuumEntrance(index: Int = 0) -> some View {
+        modifier(ContinuumEntranceModifier(index: index))
     }
 }
 
@@ -387,7 +435,8 @@ struct CraftSkeletonBar: View {
     }
 }
 
-/// Translucent macOS 26/27 window canvas that samples system wallpaper vibrancy & adapts to Reduce Transparency.
+/// Translucent macOS 26/27 window canvas with subtle ambient refraction layers so Liquid Glass cards
+/// catch crisp specular rims instead of sitting on a flat macOS 15 grey backdrop.
 struct ContinuumCanvasBackdrop: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
@@ -402,12 +451,21 @@ struct ContinuumCanvasBackdrop: View {
                     .fill(.ultraThinMaterial)
                 LinearGradient(
                     colors: [
-                        BrandPalette.accent.opacity(scheme == .dark ? 0.055 : 0.04),
+                        BrandPalette.accent.opacity(scheme == .dark ? 0.095 : 0.065),
                         Color.clear,
-                        BrandPalette.accent.opacity(scheme == .dark ? 0.03 : 0.02)
+                        Color.teal.opacity(scheme == .dark ? 0.055 : 0.035)
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [
+                        BrandPalette.accent.opacity(scheme == .dark ? 0.11 : 0.06),
+                        Color.clear
+                    ],
+                    center: .topTrailing,
+                    startRadius: 20,
+                    endRadius: 520
                 )
             }
             .ignoresSafeArea()
@@ -419,11 +477,12 @@ struct ContinuumCanvasBackdrop: View {
 
 struct ContinuumCard<Content: View>: View {
     var padding: CGFloat = 20
-    var cornerRadius: CGFloat = 20
+    var cornerRadius: CGFloat = 22
     var interactive: Bool = false
     @ViewBuilder var content: Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var isHovered = false
 
     var body: some View {
@@ -434,7 +493,30 @@ struct ContinuumCard<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(padding)
         .continuumGlass(in: shape, interactive: interactive)
-        .scaleEffect(interactive && isHovered && !reduceMotion ? 1.003 : 1)
+        .overlay {
+            if interactive {
+                shape
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(isHovered ? (scheme == .dark ? 0.34 : 0.85) : 0),
+                                BrandPalette.accent.opacity(isHovered ? 0.22 : 0)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.0
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
+        .shadow(
+            color: Color.black.opacity(interactive && isHovered ? (scheme == .dark ? 0.26 : 0.075) : 0),
+            radius: interactive && isHovered ? 16 : 0,
+            y: interactive && isHovered ? 7 : 0
+        )
+        .offset(y: interactive && isHovered && !reduceMotion ? -2 : 0)
+        .scaleEffect(interactive && isHovered && !reduceMotion ? 1.009 : 1)
         .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: isHovered)
         #if os(macOS)
         .onHover { hovering in
@@ -591,16 +673,16 @@ struct ContinuumGlassButtonStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.weight(.medium))
             .foregroundStyle(prominent ? Color.white : Color.primary)
-            .padding(.horizontal, 13)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7.5)
             .continuumGlass(
                 in: Capsule(style: .continuous),
                 interactive: true,
                 tint: prominent ? BrandPalette.control : nil
             )
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1.0)
-            .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.86 : 1.0)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1.0)
+            .animation(TokenfieldMotion.press(reduceMotion: reduceMotion), value: configuration.isPressed)
             .animation(.easeInOut(duration: 0.22), value: prominent)
             .contentShape(Capsule(style: .continuous))
     }
@@ -653,6 +735,7 @@ struct SplitQuotaArcRing: View {
     var centerSymbol: String? = nil
     var centerTint: Color = Color.primary.opacity(0.24)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
 
     // 104 deg top (5h) + 30 deg gap + 196 deg bottom (7d) + 30 deg gap = 360 deg.
     private static let topSpan: Double = 104.0 / 360.0
@@ -668,6 +751,8 @@ struct SplitQuotaArcRing: View {
     var body: some View {
         let top = clamped(topProgress)
         let bottom = clamped(bottomProgress)
+        let topDisplay = (appeared || reduceMotion) ? top : (top != nil ? 0 : nil)
+        let bottomDisplay = (appeared || reduceMotion) ? bottom : (bottom != nil ? 0 : nil)
 
         return ZStack {
             // Top 5h track (left-to-right across 12 o'clock)
@@ -676,12 +761,12 @@ struct SplitQuotaArcRing: View {
                 .stroke(track, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(Self.topStartDegrees))
 
-            if let top, top > 0 {
+            if let topDisplay, topDisplay > 0 {
                 Circle()
-                    .trim(from: 0, to: Self.topSpan * max(top, 0.02))
+                    .trim(from: 0, to: Self.topSpan * max(topDisplay, 0.02))
                     .stroke(topTint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(Self.topStartDegrees))
-                    .animation(TokenfieldMotion.meter(reduceMotion: reduceMotion), value: top)
+                    .animation(TokenfieldMotion.meter(reduceMotion: reduceMotion), value: topDisplay)
             }
 
             // Bottom 7d track (left-to-right across 6 o'clock via horizontal mirror)
@@ -691,13 +776,13 @@ struct SplitQuotaArcRing: View {
                 .rotationEffect(.degrees(Self.bottomMirrorStartDegrees))
                 .scaleEffect(x: -1, y: 1)
 
-            if let bottom, bottom > 0 {
+            if let bottomDisplay, bottomDisplay > 0 {
                 Circle()
-                    .trim(from: 0, to: Self.bottomSpan * max(bottom, 0.02))
+                    .trim(from: 0, to: Self.bottomSpan * max(bottomDisplay, 0.02))
                     .stroke(bottomTint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(Self.bottomMirrorStartDegrees))
                     .scaleEffect(x: -1, y: 1)
-                    .animation(TokenfieldMotion.meter(reduceMotion: reduceMotion), value: bottom)
+                    .animation(TokenfieldMotion.meter(reduceMotion: reduceMotion), value: bottomDisplay)
             }
 
             if let centerSymbol {
@@ -712,6 +797,16 @@ struct SplitQuotaArcRing: View {
             }
         }
         .frame(width: size, height: size)
+        .onAppear {
+            guard !appeared else { return }
+            if reduceMotion {
+                appeared = true
+            } else {
+                withAnimation(TokenfieldMotion.meterSpring.delay(0.06)) {
+                    appeared = true
+                }
+            }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -721,20 +816,34 @@ struct ContinuumPulseDot: View {
     let active: Bool
     var dotSize: CGFloat = 7
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulseExpanded = false
 
     var body: some View {
         ZStack {
             if active {
                 Circle()
-                    .fill(color.opacity(0.24))
-                    .frame(width: dotSize * 2.0, height: dotSize * 2.0)
+                    .fill(color.opacity(pulseExpanded ? 0.06 : 0.28))
+                    .frame(width: dotSize * 2.4, height: dotSize * 2.4)
+                    .scaleEffect(pulseExpanded && !reduceMotion ? 1.32 : 0.85)
             }
-            Image(systemName: "circle.fill")
-                .font(.system(size: dotSize))
-                .foregroundStyle(color)
-                .symbolEffect(.pulse.byLayer, options: .repeating, isActive: active && !reduceMotion)
+            Circle()
+                .fill(color)
+                .frame(width: dotSize, height: dotSize)
         }
-        .frame(width: dotSize * 2.2, height: dotSize * 2.2)
+        .frame(width: dotSize * 2.4, height: dotSize * 2.4)
+        .onAppear { startPulseIfNeeded() }
+        .onChange(of: active) { _, _ in startPulseIfNeeded() }
+    }
+
+    private func startPulseIfNeeded() {
+        guard active, !reduceMotion else {
+            pulseExpanded = false
+            return
+        }
+        pulseExpanded = false
+        withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: true)) {
+            pulseExpanded = true
+        }
     }
 }
 
@@ -743,18 +852,43 @@ struct ContinuumWaveBars: View {
     let active: Bool
     var barHeight: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase = false
 
     var body: some View {
-        Image(systemName: "waveform")
-            .font(.system(size: barHeight, weight: .semibold))
-            .foregroundStyle(color.opacity(active ? 0.96 : 0.45))
-            .symbolEffect(.bounce, value: active && !reduceMotion)
-            .frame(height: barHeight)
+        HStack(alignment: .center, spacing: 2.2) {
+            bar(minRatio: 0.35, maxRatio: 0.95, duration: 0.56, delay: 0.0)
+            bar(minRatio: 0.45, maxRatio: 1.00, duration: 0.48, delay: 0.14)
+            bar(minRatio: 0.30, maxRatio: 0.88, duration: 0.62, delay: 0.26)
+        }
+        .frame(height: barHeight)
+        .onAppear { updatePhase() }
+        .onChange(of: active) { _, _ in updatePhase() }
+    }
+
+    private func bar(minRatio: CGFloat, maxRatio: CGFloat, duration: Double, delay: Double) -> some View {
+        let ratio: CGFloat = active ? (phase && !reduceMotion ? maxRatio : minRatio) : 0.34
+        return Capsule(style: .continuous)
+            .fill(color.opacity(active ? 0.92 : 0.40))
+            .frame(width: 2.4, height: max(3, barHeight * ratio))
+            .animation(
+                active && !reduceMotion
+                    ? .easeInOut(duration: duration).repeatForever(autoreverses: true).delay(delay)
+                    : .easeOut(duration: 0.2),
+                value: phase
+            )
+    }
+
+    private func updatePhase() {
+        guard active, !reduceMotion else {
+            phase = false
+            return
+        }
+        phase = true
     }
 }
 
 struct CohesiveInteractiveSurface: ViewModifier {
-    var cornerRadius: CGFloat = 14
+    var cornerRadius: CGFloat = 16
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -762,10 +896,21 @@ struct CohesiveInteractiveSurface: ViewModifier {
         content
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(isHovered ? 0.16 : 0), lineWidth: 1)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(isHovered ? 0.45 : 0),
+                                BrandPalette.accent.opacity(isHovered ? 0.24 : 0)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
                     .allowsHitTesting(false)
             }
-            .scaleEffect(isHovered && !reduceMotion ? 1.003 : 1)
+            .offset(y: isHovered && !reduceMotion ? -1.5 : 0)
+            .scaleEffect(isHovered && !reduceMotion ? 1.008 : 1)
             .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: isHovered)
             #if os(macOS)
             .onHover { isHovered = $0 }

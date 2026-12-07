@@ -1,12 +1,13 @@
 {
-  "version": "1.1.0",
-  "build": 8,
+  "version": "1.2.0",
+  "build": 9,
   "releasedAt": "2026-12-07",
-  "downloadURL": "https://github.com/Lysandrazyq/tokenfield/releases/latest/download/Tokenfield-1.1.0-macOS-arm64.dmg",
-  "sha256": "c6853529641f261edfce65c0b21eb9aabf490bb426254906e82cebdff6dc8199",
+  "downloadURL": "https://github.com/Lysandrazyq/tokenfield/releases/latest/download/Tokenfield-1.2.0-macOS-arm64.dmg",
+  "sha256": "c6c5724a1ea0a7a0d79f77c53c90855601c868e39b6d84bc365b6bbd0a501859",
   "notes": [
-    "新增 Claude Code 与 Gemini CLI 本地日志全量每日 Token 自动统计：四源开箱自动汇总进 GitHub 主页双卡片与等价 API 价值",
-    "Claude Code 自动按 message.id / requestId 去重并支持子代理与缓存 Token 计价；Gemini CLI 完整覆盖 input / cached / thoughts / output",
-    "上线官方 Homebrew Tap，支持 brew install --cask lysandrazyq/tap/tokenfield 一行安装与升级"
+    "全应用升级 macOS 26/27 Liquid Glass 视觉与物理弹簧动效，切页、侧栏、卡片与双弧环全面丝滑化",
+    "重构多智能体等权概览页，直接内置满宽交互式近 12 周消耗热力图与 24 小时高峰时段分布",
+    "菜单栏胶囊支持最多 4 项并发任务独立分格（标明 Agent·阶段），大字号精简弹窗直给进度与审批权限；点击审批/提权系统通知直达对应宿主应用",
+    "GitHub 主页卡片新增自定义定时自动同步间隔（30m / 1h / 3h / 6h / 12h / 每天及 15 分钟步进微调）"
   ]
 }

@@ -4,7 +4,7 @@
 
 > 抬眼看进度，顺手查额度。面向 macOS（Apple 芯片）的原生 Swift / SwiftUI 多 AI 编程工具进度、双弧额度、订阅账本与 **GitHub 主页每日 Token 卡片**终端。
 
-[下载 Mac 正式版（v1.1.0 · arm64）](https://github.com/Lysandrazyq/tokenfield/releases/latest) · [官网](https://lysandrazyq.github.io/tokenfield/) · [更新日志](CHANGELOG.md) · [构建说明](docs/BUILD.md)
+[下载 Mac 正式版（v1.2.0 · arm64）](https://github.com/Lysandrazyq/tokenfield/releases/latest) · [官网](https://lysandrazyq.github.io/tokenfield/) · [更新日志](CHANGELOG.md) · [构建说明](docs/BUILD.md)
 
 <p>
   <a href="https://www.producthunt.com/products/tokenfield?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-tokenfield" target="_blank" rel="noopener noreferrer">
@@ -47,7 +47,7 @@
 - **纯本地静态渲染**：两张 `500×312` 等高浅/深色 SVG，系统无衬线字体、千分位分隔、零内嵌脚本、不依赖任何外部渲染服务。
 - **本机 Git 推送，不接触凭据**：写入目标仓库的 `tokenfield/` 目录与按日幂等更新的 `tokenfield/data/<设备名>.jsonl` 账本后，通过本机已有 SSH Key 或 Git 凭据助手执行 `git add / commit / pull --rebase / push`（绝不 force push，任何失败在 UI 明确提示）。
 - **免配 Git 一键导出 `@2x` 高清分享图 & Git 一键连通测试**：无需配置仓库也能复制或保存高清 PNG 分享卡片；绑定仓库后支持只读「测试连接」秒检本机 Git 认证。
-- **一键复制 README 引用代码**：设置页提供两列等高并排并适配 GitHub 深浅色模式的 `<picture>` 代码，可选开启应用运行时每日自动发布一次（不创建 `launchd`）。
+- **一键复制 README 引用代码 & 自定义定时同步**：设置页提供两列等高并排并适配 GitHub 深浅色模式的 `<picture>` 代码，支持自定义自动同步间隔（30 分钟 / 1 小时 / 3 小时 / 6 小时 / 12 小时 / 每天，或 15 分钟步进微调，数据无变化不产生空提交，不创建 `launchd`）。
 
 ```html
 <p align="center">
@@ -74,8 +74,9 @@
 | **Gemini CLI** | `~/.gemini/tmp/` 会话状态与全量每日 Token 自动统计（`input` / `cached` / `thoughts` / `output`） |
 | **Cursor** | 本地工作区活跃状态元数据 |
 
-- 菜单栏灵动胶囊一眼看清当前活跃任务阶段与并行数量，支持单独开关 5 个来源。
-- 支持默认不常驻 Dock 栏与原生 `SMAppService` 静默开机自启。
+- 菜单栏灵动胶囊支持最多 **4 项并发任务独立分格**（标明 `Agent 简写·状态`），展开弹窗采用系统小组件级大字号直给当前进展与审批/权限申请，一键切回宿主应用。
+- 任意 Agent 请求审批、管理员权限（如 `sudo` / 密码 / Touch ID）或等待确认时发送 macOS 通知，**点击通知直接跳回对应宿主应用**（息屏期间严格静默，绝不亮屏）。
+- 概览页按勾选平等展示所有智能体，并内置满宽交互式 **近 12 周消耗热力图与 24 小时高峰时段分布**。
 
 ### 3. 统一 5h / 7d 双弧额度环与提醒
 
@@ -117,7 +118,7 @@ brew upgrade --cask lysandrazyq/tap/tokenfield
 
 ### 方式二：下载 DMG 安装包
 
-1. 前往 [Releases](https://github.com/Lysandrazyq/tokenfield/releases/latest) 下载 `Tokenfield-1.1.0-macOS-arm64.dmg`。
+1. 前往 [Releases](https://github.com/Lysandrazyq/tokenfield/releases/latest) 下载 `Tokenfield-1.2.0-macOS-arm64.dmg`。
 2. 更新前请先正常退出旧版应用，将「额度终端.app」拖入 `Applications`（包内附带「卸载旧版本.app」，移走旧副本时保留账本与设置）。
 
 > **首次打开说明**：当前开源发行包采用本机临时签名（未经过 Apple 公证）。首次打开如遇系统提示，可先核对 `.sha256` 校验和，再在「系统设置 → 隐私与安全性」点击「仍要打开」，或在终端执行 `xattr -dr com.apple.quarantine "/Applications/额度终端.app"`。

@@ -272,8 +272,41 @@ public struct GitHubCardConfig: Codable, Equatable, Sendable {
     public var repository: String
     public var deviceName: String
     public var autoPublishDaily: Bool
+    public var autoPublishIntervalMinutes: Int
     public var lastPublishedDay: String?
     public var lastPublishedAt: Date?
+
+    public static let minAutoPublishIntervalMinutes = 15
+    public static let maxAutoPublishIntervalMinutes = 7 * 24 * 60
+    public static let defaultAutoPublishIntervalMinutes = 24 * 60
+    public static let presetAutoPublishIntervals: [Int] = [30, 60, 180, 360, 720, 1440]
+
+    public static func clampAutoPublishInterval(_ minutes: Int) -> Int {
+        min(max(minutes, minAutoPublishIntervalMinutes), maxAutoPublishIntervalMinutes)
+    }
+
+    public static func formatAutoPublishInterval(_ minutes: Int) -> String {
+        let clamped = clampAutoPublishInterval(minutes)
+        if clamped < 60 {
+            return "每 \(clamped) 分钟"
+        }
+        if clamped % (24 * 60) == 0 {
+            let days = clamped / (24 * 60)
+            return days == 1 ? "每天一次（24 小时）" : "每 \(days) 天"
+        }
+        if clamped % 60 == 0 {
+            return "每 \(clamped / 60) 小时"
+        }
+        return "每 \(clamped / 60) 小时 \(clamped % 60) 分钟"
+    }
+
+    public var clampedAutoPublishIntervalMinutes: Int {
+        Self.clampAutoPublishInterval(autoPublishIntervalMinutes)
+    }
+
+    public var autoPublishIntervalSeconds: TimeInterval {
+        TimeInterval(clampedAutoPublishIntervalMinutes * 60)
+    }
 
     // Customization Options (backwards-compatible Codable)
     public var visibleSources: [GitHubCardSource]
@@ -289,6 +322,7 @@ public struct GitHubCardConfig: Codable, Equatable, Sendable {
         repository: String = GitHubCardConfig.defaultRepository,
         deviceName: String = GitHubCardConfig.defaultDeviceName,
         autoPublishDaily: Bool = false,
+        autoPublishIntervalMinutes: Int = GitHubCardConfig.defaultAutoPublishIntervalMinutes,
         lastPublishedDay: String? = nil,
         lastPublishedAt: Date? = nil,
         visibleSources: [GitHubCardSource] = GitHubCardSource.allCases,
@@ -303,6 +337,7 @@ public struct GitHubCardConfig: Codable, Equatable, Sendable {
         self.repository = repository
         self.deviceName = deviceName
         self.autoPublishDaily = autoPublishDaily
+        self.autoPublishIntervalMinutes = Self.clampAutoPublishInterval(autoPublishIntervalMinutes)
         self.lastPublishedDay = lastPublishedDay
         self.lastPublishedAt = lastPublishedAt
         self.visibleSources = visibleSources
@@ -315,7 +350,7 @@ public struct GitHubCardConfig: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case enabled, repository, deviceName, autoPublishDaily, lastPublishedDay, lastPublishedAt
+        case enabled, repository, deviceName, autoPublishDaily, autoPublishIntervalMinutes, lastPublishedDay, lastPublishedAt
         case visibleSources, hideZeroSources, windowDays, showAPIValue, accentTheme, dailyChartStyle, cardLanguage
     }
 
@@ -325,6 +360,9 @@ public struct GitHubCardConfig: Codable, Equatable, Sendable {
         self.repository = try c.decodeIfPresent(String.self, forKey: .repository) ?? Self.defaultRepository
         self.deviceName = try c.decodeIfPresent(String.self, forKey: .deviceName) ?? Self.defaultDeviceName
         self.autoPublishDaily = try c.decodeIfPresent(Bool.self, forKey: .autoPublishDaily) ?? false
+        let rawInterval = try c.decodeIfPresent(Int.self, forKey: .autoPublishIntervalMinutes)
+            ?? Self.defaultAutoPublishIntervalMinutes
+        self.autoPublishIntervalMinutes = Self.clampAutoPublishInterval(rawInterval)
         self.lastPublishedDay = try c.decodeIfPresent(String.self, forKey: .lastPublishedDay)
         self.lastPublishedAt = try c.decodeIfPresent(Date.self, forKey: .lastPublishedAt)
         let decodedSources = try c.decodeIfPresent([GitHubCardSource].self, forKey: .visibleSources) ?? GitHubCardSource.allCases

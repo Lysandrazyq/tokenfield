@@ -4,7 +4,7 @@
 
 > Glanceable progress. Effortless quota tracking. A native macOS companion built in Swift & SwiftUI for monitoring live AI coding agents, dual-arc 5h/7d quotas, multi-currency subscriptions, and **local SVG GitHub Profile Cards**.
 
-[Download for Mac (v1.1.0 · Apple Silicon)](https://github.com/Lysandrazyq/tokenfield/releases/latest) · [Website](https://lysandrazyq.github.io/tokenfield/?lang=en) · [Changelog](CHANGELOG.md) · [Build Guide](docs/BUILD.en.md)
+[Download for Mac (v1.2.0 · Apple Silicon)](https://github.com/Lysandrazyq/tokenfield/releases/latest) · [Website](https://lysandrazyq.github.io/tokenfield/?lang=en) · [Changelog](CHANGELOG.md) · [Build Guide](docs/BUILD.en.md)
 
 <p>
   <a href="https://www.producthunt.com/products/tokenfield?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-tokenfield" target="_blank" rel="noopener noreferrer">
@@ -46,7 +46,7 @@
 - **Tailored Aesthetics & Privacy**: Optionally hide equivalent API cost to display your **Active Streak** instead; switch between 4 refined accent themes (*Ocean*, *Emerald*, *Violet*, *Amber*), two daily chart styles (*Bars* or *Heatmap Grid*), and Chinese or English SVG output with live side-by-side preview in Settings.
 - **Static & Local by Design**: Equal-height `500×312` light and dark SVGs using system sans-serif typography, thousands separators, zero `<script>` tags, and zero third-party rendering servers.
 - **One-Click `@2x` PNG Share Cards & Git Diagnostics**: Copy or save crisp Retina share cards without configuring Git, or run a read-only **Test Connection** check to verify your SSH key / credential helper in one click.
-- **Your Git, Your Keys**: Writes only to `tokenfield/` and an idempotent daily ledger (`tokenfield/data/<device>.jsonl`), then runs `git add / commit / pull --rebase / push` using your existing SSH key or Git credential helper. Never force-pushes and never touches credentials.
+- **Your Git, Your Keys & Custom Sync Interval**: Writes only to `tokenfield/` and an idempotent daily ledger (`tokenfield/data/<device>.jsonl`), then runs `git add / commit / pull --rebase / push` using your existing SSH key or Git credential helper. Configure custom auto-publish intervals (30m / 1h / 3h / 6h / 12h / daily, or 15-minute increments up to 7 days) with zero empty commits. Never force-pushes and never touches credentials.
 
 ```html
 <p align="center">
@@ -73,8 +73,9 @@
 | **Gemini CLI** | `~/.gemini/tmp/` session activity & automatic daily token accounting (`input` / `cached` / `thoughts` / `output`) |
 | **Cursor** | Local workspace activity metadata |
 
-- A quiet menu bar capsule shows live task stages and parallel sessions at a glance, with per-source toggles.
-- Dock-free mode by default, native `SMAppService` launch at login, and silent notifications while your display sleeps.
+- Menu bar capsule splits up to **4 concurrent tasks independently** (`Agent·Stage`), paired with a crisp Control-Center-scale popover focusing strictly on live progress and pending approvals.
+- Native approval & privilege-elevation alerts (e.g. `sudo` / Touch ID / permission prompts) jump straight to the requesting host app when clicked — strictly silent while displays sleep.
+- Equal-weight multi-agent Overview grid with a built-in full-width **12-Week Consumption Heatmap & 24h Peak Distribution**, Dock-free by default, and native `SMAppService` launch at login.
 
 ### 3. Unified 5h / 7d Dual-Arc Quota Rings
 
@@ -116,7 +117,7 @@ brew upgrade --cask lysandrazyq/tap/tokenfield
 
 ### Option 2: Download the DMG
 
-1. Download `Tokenfield-1.1.0-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Lysandrazyq/tokenfield/releases/latest).
+1. Download `Tokenfield-1.2.0-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Lysandrazyq/tokenfield/releases/latest).
 2. Quit any previous version first, then drag **Tokenfield (`额度终端.app`)** into `Applications`.
 
 > **First-Launch Note**: Open-source builds are ad-hoc signed (not Apple notarized). Verify the `.sha256` checksum if desired, then open **System Settings → Privacy & Security → Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/额度终端.app"`.

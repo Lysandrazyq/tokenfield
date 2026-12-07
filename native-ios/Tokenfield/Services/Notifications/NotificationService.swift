@@ -4,6 +4,7 @@ import UserNotifications
 import TokenfieldCore
 #if os(macOS)
 import AppKit
+import CoreGraphics
 #endif
 
 private final class ForegroundNotifications: NSObject, UNUserNotificationCenterDelegate {
@@ -17,13 +18,24 @@ private final class ForegroundNotifications: NSObject, UNUserNotificationCenterD
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let action = response.actionIdentifier
         let id = response.notification.request.identifier
+        let userInfo = response.notification.request.content.userInfo
         // UIKit may restore the scene inside the completion handler.
         DispatchQueue.main.async {
             defer { completionHandler() }
             guard action == UNNotificationDefaultActionIdentifier else { return }
             #if os(macOS)
+            if let rawSource = userInfo[NotificationService.targetAgentSourceKey] as? String,
+               let source = DevTaskSource(rawValue: rawSource) {
+                HostAppActivator.activate(source: source)
+                return
+            }
+            if id.hasPrefix(NotificationService.agentAttentionPrefix) {
+                HostAppActivator.activate(source: .codex)
+                return
+            }
             if id.hasPrefix(CodexApprovalReminderStore.notificationPrefix) {
-                if let codex = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex") {
+                if !HostAppActivator.activate(source: .codex),
+                   let codex = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex") {
                     NSWorkspace.shared.openApplication(at: codex, configuration: .init(), completionHandler: nil)
                 }
                 return
@@ -60,7 +72,11 @@ final class NotificationService {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private let historyKey = "native-notification-schedule"
     #if os(macOS)
+    static weak var current: NotificationService?
+    static let agentAttentionPrefix = "tokenfield-agent-attention."
+    static let targetAgentSourceKey = "targetAgentSource"
     let codexNavigation = CodexNotificationNavigation()
+    @ObservationIgnored private var attentionDeliveryHistory: [String: Date] = [:]
     #else
     private(set) var mobileUsageNavigation = 0
     private(set) var mobileUsageReminderIssue: String?
@@ -91,6 +107,9 @@ final class NotificationService {
         delegate.onMobileQuotaResponse = { [weak self] in self?.openMobileUsage() }
         #endif
         center.delegate = delegate
+        #if os(macOS)
+        Self.current = self
+        #endif
     }
 
     #if os(macOS)
@@ -111,6 +130,82 @@ final class NotificationService {
         await center.deliveredNotifications()
             .filter { $0.request.identifier.hasPrefix(CodexQuotaNotificationRequest.resetPrefix) }
             .map(\.date).max()
+    }
+
+    /// Sends an immediate macOS notification when any monitored agent requests approval,
+    /// administrator elevation (sudo / password / Touch ID / Apple Watch), or user confirmation.
+    /// Strictly respects display sleep (never wakes asleep displays) and skips if host app is frontmost.
+    /// Clicking the notification activates the corresponding host agent app directly.
+    func notifyAgentAttentionIfNeeded(
+        source: DevTaskSource,
+        sessionID: String,
+        taskTitle: String,
+        permissionDetail: String,
+        isElevationOrApproval: Bool
+    ) {
+        guard Self.isAnyDisplayAwake() else { return }
+        guard !HostAppActivator.isHostFrontmost(for: source) else { return }
+
+        let now = Date()
+        let dedupKey = "\(source.rawValue)|\(sessionID)|\(permissionDetail)"
+        if let last = attentionDeliveryHistory[dedupKey], now.timeIntervalSince(last) < 180 {
+            return
+        }
+        attentionDeliveryHistory[dedupKey] = now
+        // Keep history bounded
+        if attentionDeliveryHistory.count > 48 {
+            attentionDeliveryHistory = attentionDeliveryHistory.filter { now.timeIntervalSince($0.value) < 900 }
+        }
+
+        let agentName = HostAppActivator.displayTargetName(for: source)
+        let title = isElevationOrApproval
+            ? "\(agentName) 需要审批或权限授权"
+            : "\(agentName) 等待你确认"
+        let cleanTitle = taskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanDetail = permissionDetail.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = cleanDetail.isEmpty
+            ? "点按直接切回 \(agentName) 处理当前请求。"
+            : "\(cleanDetail) · 点按直接切回 \(agentName)"
+
+        Task { [weak self] in
+            guard let self else { return }
+            let settings = await self.center.notificationSettings()
+            let status = settings.authorizationStatus
+            self.authorization = status
+            if status == .notDetermined {
+                _ = try? await self.center.requestAuthorization(options: [.alert, .sound])
+            }
+            let refreshed = await self.center.notificationSettings().authorizationStatus
+            self.authorization = refreshed
+            guard refreshed == .authorized || refreshed == .provisional else { return }
+
+            let content = UNMutableNotificationContent()
+            content.title = AppLocalization.localize(title)
+            if !cleanTitle.isEmpty {
+                content.subtitle = cleanTitle
+            }
+            content.body = AppLocalization.localize(body)
+            content.sound = .default
+            content.interruptionLevel = .timeSensitive
+            content.userInfo = [Self.targetAgentSourceKey: source.rawValue]
+
+            let safeSession = sessionID.replacingOccurrences(of: "/", with: "-")
+            let id = Self.agentAttentionPrefix + "\(source.rawValue).\(safeSession)"
+            let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+            try? await self.center.add(request)
+        }
+    }
+
+    private static func isAnyDisplayAwake() -> Bool {
+        var displayCount: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &displayCount) == .success, displayCount > 0 else {
+            return false
+        }
+        var displays = Array(repeating: CGDirectDisplayID(0), count: Int(displayCount))
+        guard CGGetActiveDisplayList(displayCount, &displays, &displayCount) == .success else {
+            return false
+        }
+        return displays.contains { CGDisplayIsAsleep($0) == 0 }
     }
     #endif
 

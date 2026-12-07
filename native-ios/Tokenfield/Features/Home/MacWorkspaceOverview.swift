@@ -1,19 +1,37 @@
 #if os(macOS)
 import SwiftUI
+import TokenfieldCore
 
-// MARK: - Input contract
+// MARK: - Equal-Weight Multi-Agent Overview Card Model
 
-struct MacOverviewReading {
-    let title: String
-    let value: String?
+struct OverviewMetricSlot: Equatable {
+    let label: String
+    let value: String
     let detail: String?
-    let stamp: String?
-    let progress: Double?
     let warning: Bool
-    var badge: String? = nil
 }
 
-// MARK: - Unified Adaptive Palette (Apple HIG System Blue)
+struct OverviewAgentCardModel: Identifiable {
+    let source: DevTaskSource
+    let displayName: String
+    let symbol: String
+    let isConnected: Bool
+    let isActive: Bool
+    let needsAttention: Bool
+    let statusBadge: String
+    let statusDetail: String?
+    let ringTopProgress: Double?
+    let ringBottomProgress: Double?
+    let ringTopWarning: Bool
+    let ringBottomWarning: Bool
+    let primarySlot: OverviewMetricSlot
+    let secondarySlot: OverviewMetricSlot?
+    let stamp: String?
+
+    var id: DevTaskSource { source }
+}
+
+// MARK: - Unified Adaptive Palette
 
 private struct OverviewPalette {
     let dark: Bool
@@ -30,472 +48,323 @@ private struct OverviewPalette {
     var meterTrack: Color { BrandPalette.meterTrack(increasedContrast: high) }
 }
 
-private func spokenLabel(_ r: MacOverviewReading) -> String {
-    [r.title, r.value ?? "等待上报", r.detail, r.stamp, r.warning ? "需要注意" : nil]
-        .compactMap { $0 }
-        .filter { !$0.isEmpty }
-        .joined(separator: "，")
-}
+// MARK: - Equal-Weight Liquid Glass Agent Bento Card
 
-private func clamped(_ value: Double) -> Double {
-    min(max(value, 0), 1)
-}
+private struct OverviewAgentCard: View {
+    let item: OverviewAgentCardModel
+    let index: Int
+    let onOpenQuota: () -> Void
+    let onFocusHost: () -> Void
 
-// MARK: - Animated Meter
-
-private struct Rail: View {
-    let progress: Double?
-    let fill: Color
-    let track: Color
-    var thickness: CGFloat = 5
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule(style: .continuous).fill(track)
-                if let progress, progress > 0 {
-                    Capsule(style: .continuous)
-                        .fill(fill)
-                        .frame(width: max(thickness, geo.size.width * clamped(progress)))
-                        .animation(TokenfieldMotion.meter(reduceMotion: reduceMotion), value: progress)
-                }
-            }
-        }
-        .frame(height: thickness)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct Hairline: View {
-    let vertical: Bool
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .title) private var metricSize: CGFloat = 30
 
     var body: some View {
         let p = OverviewPalette(scheme, contrast)
-        Rectangle()
-            .fill(p.hairline)
-            .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
-            .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil)
-            .accessibilityHidden(true)
-    }
-}
+        let tone: Color = item.needsAttention ? p.warning : (item.isActive ? p.accent : Color.secondary)
+        let hasDualRing = item.ringTopProgress != nil || item.ringBottomProgress != nil
 
-// MARK: - Unified Adaptive Quota Hero Card
-
-private struct QuotaHero: View {
-    let tag: String
-    let reading: MacOverviewReading
-    let footnote: String?
-    let compact: Bool
-    let onOpen: () -> Void
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @ScaledMetric(relativeTo: .largeTitle) private var digitSize: CGFloat = 56
-
-    var body: some View {
-        let p = OverviewPalette(scheme, contrast)
-        let signal = reading.warning ? p.warning : p.accent
-        let size = compact ? digitSize * 0.84 : digitSize
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-
-        VStack(alignment: .leading, spacing: 0) {
+        ContinuumCard(padding: 20, cornerRadius: 22, interactive: true) {
+            // Top Bar: Agent Name + Live Dot + Action
             HStack(alignment: .center, spacing: 10) {
-                HStack(spacing: 8) {
-                    Text("Codex")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Text("·")
-                        .foregroundStyle(.tertiary)
-                    Text(AppLocalization.localize(reading.title))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    if let badge = reading.badge {
-                        CraftStatusDotLabel(text: badge, color: signal)
-                    } else if reading.warning, reading.value != nil {
-                        CraftStatusDotLabel(text: "余量偏低", color: signal)
-                    }
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill((item.needsAttention ? p.warning : p.accent).opacity(item.isConnected ? 0.14 : 0.08))
+                        .frame(width: 32, height: 32)
+                    Image(systemName: item.symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(item.isConnected ? (item.needsAttention ? p.warning : p.accent) : Color.secondary)
                 }
-                .accessibilityHidden(true)
 
-                Spacer(minLength: 12)
-
-                Button(action: onOpen) {
-                    HStack(spacing: 4) {
-                        Text("实时详情")
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption.weight(.semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(item.displayName)
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        ContinuumPulseDot(color: tone, active: item.isActive, dotSize: 6)
                     }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(BrandPalette.accent)
-                }
-                .buttonStyle(.plain)
-                .help("打开实时进度与额度详情")
-                .accessibilityLabel("查看额度")
-                .accessibilityIdentifier("home.codex")
-            }
-
-            Spacer(minLength: compact ? 12 : 16)
-
-            VStack(alignment: .leading, spacing: compact ? 10 : 14) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .lastTextBaseline, spacing: 18) {
-                        heroValue(p, signal: signal, size: size)
-                        Spacer(minLength: 12)
-                        resetBlock(alignment: .trailing)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        heroValue(p, signal: signal, size: size)
-                        resetBlock(alignment: .leading)
-                    }
-                }
-                Rail(progress: reading.progress, fill: signal, track: p.meterTrack, thickness: 4.5)
-
-                if let footnote {
-                    Text(AppLocalization.localize(footnote))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(AppLocalization.localize(item.statusBadge))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(item.needsAttention ? p.warning : .secondary)
                         .lineLimit(1)
                 }
+
+                Spacer(minLength: 8)
+
+                if item.isActive {
+                    Button(action: onFocusHost) {
+                        HStack(spacing: 3) {
+                            Text(item.needsAttention ? "去处理" : "切到窗口")
+                            Image(systemName: "arrow.up.forward")
+                                .font(.caption2.weight(.bold))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(item.needsAttention ? Color.white : p.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            item.needsAttention ? p.warning : p.accent.opacity(0.12),
+                            in: Capsule()
+                        )
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button(action: onOpenQuota) {
+                        HStack(spacing: 3) {
+                            Text("详情")
+                            Image(systemName: "arrow.up.right")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(p.accent)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(spokenLabel(reading))
-            .accessibilityIdentifier("home.quota.five-hour")
-            .accessibilitySortPriority(1)
-        }
-        .padding(compact ? 18 : 22)
-        .frame(maxWidth: .infinity, maxHeight: compact ? nil : .infinity, alignment: .topLeading)
-        .continuumGlass(in: shape, interactive: true)
-        .cohesiveInteractive(cornerRadius: 20)
-        .accessibilityElement(children: .contain)
-    }
 
-    @ViewBuilder
-    private func heroValue(_ p: OverviewPalette, signal: Color, size: CGFloat) -> some View {
-        if let raw = reading.value {
-            let value = raw.trimmingCharacters(in: .whitespaces)
-            let number = value.hasSuffix("%") ? String(value.dropLast()) : ""
-            if !number.isEmpty, number.allSatisfy({ $0.isNumber || $0 == "." }) {
-                (
-                    Text(number)
-                        .font(.system(size: size, weight: .bold, design: .default))
-                        .tracking(-size * 0.025)
-                        .foregroundStyle(reading.warning ? signal : Color.primary)
-                    + Text("%")
-                        .font(.system(size: size * 0.40, weight: .semibold, design: .default))
-                        .foregroundStyle(reading.warning ? signal.opacity(0.75) : Color.secondary)
-                )
-                .monospacedDigit()
-                .modifier(NativeNumericFeedback())
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            } else {
-                Text(AppLocalization.localize(value))
-                    .font(.system(size: size * 0.50, weight: .semibold, design: .default))
-                    .monospacedDigit()
-                    .modifier(NativeNumericFeedback())
-                    .foregroundStyle(reading.warning ? signal : Color.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+            // Middle: Equal-Weight Dual Metrics + Asymmetric Dual-Arc Ring
+            HStack(alignment: .center, spacing: 16) {
+                if hasDualRing {
+                    SplitQuotaArcRing(
+                        topProgress: item.ringTopProgress,
+                        bottomProgress: item.ringBottomProgress,
+                        topTint: item.ringTopWarning ? p.warning : p.accent,
+                        bottomTint: item.ringBottomWarning ? p.warning : p.accent.opacity(0.76),
+                        track: p.meterTrack,
+                        size: 62,
+                        lineWidth: 5.5,
+                        centerSymbol: item.symbol,
+                        centerTint: (item.needsAttention ? p.warning : p.accent).opacity(0.75)
+                    )
+                }
+
+                HStack(alignment: .top, spacing: 16) {
+                    metricColumn(item.primarySlot, palette: p)
+                    if let secondary = item.secondarySlot {
+                        Rectangle()
+                            .fill(p.hairline)
+                            .frame(width: 1)
+                            .padding(.vertical, 4)
+                        metricColumn(secondary, palette: p)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-        } else {
-            Text("等待上报")
-                .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-    }
+            .padding(.vertical, 2)
 
-    @ViewBuilder
-    private func resetBlock(alignment: HorizontalAlignment) -> some View {
-        let textAlignment: TextAlignment = alignment == .trailing ? .trailing : .leading
-        VStack(alignment: alignment, spacing: 4) {
-            if let stamp = reading.stamp {
-                Text(AppLocalization.localize(stamp))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(textAlignment)
-            }
-            if let detail = reading.detail {
-                Text(AppLocalization.localize(detail))
-                    .font(.headline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(textAlignment)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-// MARK: - Secondary Precision Readings
-
-private struct SecondaryReading: View {
-    let reading: MacOverviewReading
-    let showRing: Bool
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @ScaledMetric(relativeTo: .title) private var valueSize: CGFloat = 22
-
-    var body: some View {
-        let p = OverviewPalette(scheme, contrast)
-        let tone = reading.warning ? p.warning : p.accent
-
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(AppLocalization.localize(reading.title))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                if let stamp = reading.stamp {
+            // Footer: Live Task Summary or Stamp
+            if let statusDetail = item.statusDetail, !statusDetail.isEmpty {
+                HStack(spacing: 8) {
+                    if item.isActive {
+                        ContinuumWaveBars(color: tone, active: !item.needsAttention, barHeight: 11)
+                    }
+                    Text(AppLocalization.localize(statusDetail))
+                        .font(.caption)
+                        .foregroundStyle(item.needsAttention ? p.warning : .secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    if let stamp = item.stamp, !stamp.isEmpty {
+                        Text(AppLocalization.localize(stamp))
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.top, 2)
+            } else if let stamp = item.stamp, !stamp.isEmpty {
+                HStack {
+                    Spacer()
                     Text(AppLocalization.localize(stamp))
                         .font(.caption2)
                         .monospacedDigit()
                         .foregroundStyle(.tertiary)
-                        .lineLimit(1)
                 }
             }
+        }
+        .continuumEntrance(index: index)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.agent.\(item.source.rawValue)")
+    }
 
-            HStack(alignment: .center, spacing: 10) {
-                if let value = reading.value {
-                    Text(AppLocalization.localize(value))
-                        .font(.system(size: valueSize, weight: .bold, design: .default))
-                        .monospacedDigit()
-                        .modifier(NativeNumericFeedback())
-                        .foregroundStyle(reading.warning ? p.warning : Color.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                } else {
-                    Text("等待上报")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 4)
-            }
+    private func metricColumn(_ slot: OverviewMetricSlot, palette p: OverviewPalette) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(AppLocalization.localize(slot.label))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
 
-            if reading.progress != nil {
-                Rail(progress: reading.progress, fill: tone, track: p.meterTrack, thickness: 3.5)
-            }
+            renderedValue(slot.value, warning: slot.warning, palette: p)
 
-            if let detail = reading.detail {
+            if let detail = slot.detail, !detail.isEmpty {
                 Text(AppLocalization.localize(detail))
-                    .font(.caption)
+                    .font(.caption2)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spokenLabel(reading))
+    }
+
+    @ViewBuilder
+    private func renderedValue(_ raw: String, warning: Bool, palette p: OverviewPalette) -> some View {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        let num = trimmed.hasSuffix("%") ? String(trimmed.dropLast()) : ""
+        if !num.isEmpty, num.allSatisfy({ $0.isNumber || $0 == "." }) {
+            (
+                Text(num)
+                    .font(.system(size: metricSize, weight: .bold, design: .default))
+                    .tracking(-0.6)
+                    .foregroundStyle(warning ? p.warning : Color.primary)
+                + Text("%")
+                    .font(.system(size: metricSize * 0.48, weight: .semibold, design: .default))
+                    .foregroundStyle(warning ? p.warning.opacity(0.78) : Color.secondary)
+            )
+            .monospacedDigit()
+            .modifier(NativeNumericFeedback())
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+        } else {
+            Text(AppLocalization.localize(trimmed))
+                .font(.system(size: metricSize * 0.78, weight: .bold, design: .default))
+                .monospacedDigit()
+                .modifier(NativeNumericFeedback())
+                .foregroundStyle(warning ? p.warning : Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
     }
 }
 
-// MARK: - Overview Bento Deck
+// MARK: - Redesigned Multi-Agent Overview Bento Deck (macOS 26/27 Liquid Glass)
 
-struct MacWorkspaceOverview<Cycle: View>: View {
+struct MacWorkspaceOverview: View {
     let width: CGFloat
-    let heroTag: String
-    let heroReading: MacOverviewReading
-    let heroFootnote: String?
-    let secondaryTop: MacOverviewReading?
-    let antigravityReading: MacOverviewReading
+    let agentCards: [OverviewAgentCardModel]
+    let heatmapObservations: [CodexQuotaObservation]
+    let heatmapUsages: [Usage]
+    let now: Date
+    let liveActiveCount: Int
     let liveStatus: String
     let liveDetail: String?
     let liveActive: Bool
     let liveNeedsAttention: Bool
+    let primaryActiveSource: DevTaskSource?
     let onOpenQuota: () -> Void
     let onOpenTrends: (() -> Void)?
-    @ViewBuilder let cycle: () -> Cycle
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var compact: Bool { width < 680 }
+    private var gridColumns: [GridItem] {
+        if width < 680 || agentCards.count <= 1 {
+            return [GridItem(.flexible(), spacing: 16)]
+        }
+        return [
+            GridItem(.flexible(), spacing: 16),
+            GridItem(.flexible(), spacing: 16)
+        ]
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            quotaBand
-                .continuumScrollBand()
-            activity
-                .continuumScrollBand()
+        VStack(alignment: .leading, spacing: 18) {
+            // 1. Live Attention / Active Strip (compact, jumps straight to host when active)
+            if liveActive {
+                liveStrip
+                    .continuumEntrance(index: 0)
+            }
+
+            // 2. Equal-Weight Multi-Agent Grid (all user-enabled agents shown fairly)
+            if !agentCards.isEmpty {
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 16) {
+                    ForEach(Array(agentCards.enumerated()), id: \.element.id) { idx, card in
+                        OverviewAgentCard(
+                            item: card,
+                            index: idx + (liveActive ? 1 : 0),
+                            onOpenQuota: onOpenQuota,
+                            onFocusHost: {
+                                if !HostAppActivator.activate(source: card.source) {
+                                    onOpenQuota()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 3. Full-Width Interactive 12-Week Consumption Heatmap + 24h Distribution
+            ActivityHeatmapCard(
+                observations: heatmapObservations,
+                usages: heatmapUsages,
+                now: now,
+                showHourlyDistribution: true,
+                title: "近 12 周消耗热力图",
+                onOpenTrends: onOpenTrends
+            )
+            .continuumEntrance(index: agentCards.count + 1)
+            .continuumScrollBand()
         }
         .frame(width: width, alignment: .topLeading)
     }
 
-    @ViewBuilder
-    private var quotaBand: some View {
-        if compact {
-            VStack(alignment: .leading, spacing: 14) {
-                QuotaHero(tag: heroTag, reading: heroReading, footnote: heroFootnote, compact: true, onOpen: onOpenQuota)
-                ContinuumCard(padding: 18, cornerRadius: 20) {
-                    if let secondaryTop {
-                        HStack(alignment: .top, spacing: 16) {
-                            SecondaryReading(reading: secondaryTop, showRing: true)
-                            Hairline(vertical: true)
-                            SecondaryReading(reading: antigravityReading, showRing: false)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        SecondaryReading(reading: antigravityReading, showRing: false)
-                    }
-                }
-            }
-        } else {
-            HStack(alignment: .top, spacing: 16) {
-                QuotaHero(tag: heroTag, reading: heroReading, footnote: heroFootnote, compact: false, onOpen: onOpenQuota)
-                ContinuumCard(padding: 20, cornerRadius: 20) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if let secondaryTop {
-                            SecondaryReading(reading: secondaryTop, showRing: true)
-                            Hairline(vertical: false)
-                                .padding(.vertical, 14)
-                        }
-                        SecondaryReading(reading: antigravityReading, showRing: false)
-                        Spacer(minLength: 0)
-                    }
-                }
-                .frame(width: 300)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var activity: some View {
+    private var liveStrip: some View {
         let p = OverviewPalette(scheme, contrast)
-        let layout = compact
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        let tone = liveNeedsAttention ? p.warning : p.accent
 
-        return ContinuumCard(padding: 0, cornerRadius: 20, interactive: true) {
-            layout {
-                if compact {
-                    livePane(p)
-                    Hairline(vertical: false)
-                    cyclePane
-                } else {
-                    cyclePane
-                    Hairline(vertical: true)
-                    livePane(p)
-                        .frame(width: 286, alignment: .topLeading)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-    }
+        return ContinuumCard(padding: 16, cornerRadius: 20, interactive: true) {
+            HStack(spacing: 12) {
+                ContinuumPulseDot(color: tone, active: true, dotSize: 7.5)
 
-    private var cyclePane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "chart.xyaxis.line")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(BrandPalette.accent)
-                    Text("Codex 额度周期")
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                }
-                Spacer(minLength: 8)
-                if let onOpenTrends {
-                    Button(action: onOpenTrends) {
-                        HStack(spacing: 3) {
-                            Text("用量趋势")
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.bold))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(AppLocalization.localize(liveStatus))
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(liveNeedsAttention ? p.warning : .primary)
+                        if liveActiveCount > 1 {
+                            Text("\(liveActiveCount) 项任务并行")
+                                .font(.caption2.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(tone)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(tone.opacity(0.13), in: Capsule())
                         }
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(BrandPalette.accent)
                     }
-                    .buttonStyle(.plain)
-                    .help("打开 Codex 额度趋势")
-                    .accessibilityLabel("用量趋势")
-                    .accessibilityIdentifier("home.trends")
+                    if let liveDetail, !liveDetail.isEmpty {
+                        Text(AppLocalization.localize(liveDetail))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
-            }
-            cycle()
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
 
-    @ViewBuilder
-    private func livePane(_ p: OverviewPalette) -> some View {
-        let statusTone = liveNeedsAttention ? p.warning : (liveActive ? p.accent : Color.secondary)
-        let status = VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                ContinuumPulseDot(color: statusTone, active: liveActive, dotSize: 7)
-                Text("实时开发进度")
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if liveActive {
-                    ContinuumWaveBars(color: statusTone, active: !liveNeedsAttention, barHeight: 11)
+                Spacer(minLength: 10)
+
+                ContinuumWaveBars(color: tone, active: !liveNeedsAttention, barHeight: 13)
+
+                if let source = primaryActiveSource {
+                    Button {
+                        if !HostAppActivator.activate(source: source) {
+                            onOpenQuota()
+                        }
+                    } label: {
+                        Label(liveNeedsAttention ? "立即审批" : "切到窗口", systemImage: "arrow.up.forward")
+                    }
+                    .buttonStyle(ContinuumGlassButtonStyle(prominent: liveNeedsAttention))
                 }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if liveNeedsAttention {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(p.warning)
+
+                Button(action: onOpenQuota) {
+                    Label("实时看板", systemImage: "waveform.path.ecg")
                 }
-                Text(AppLocalization.localize(liveStatus))
-                    .font(.title3.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(liveNeedsAttention ? p.warning : Color.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let liveDetail {
-                Text(AppLocalization.localize(liveDetail))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .buttonStyle(ContinuumGlassButtonStyle())
+                .accessibilityIdentifier("home.live-progress")
             }
         }
-        .animation(TokenfieldMotion.interactive(reduceMotion: reduceMotion), value: liveStatus)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            ["实时进度", liveStatus, liveDetail, liveNeedsAttention ? "需要处理" : nil]
-                .compactMap { $0 }
-                .joined(separator: "，")
-        )
-
-        if compact {
-            HStack(alignment: .center, spacing: 14) {
-                status
-                Spacer(minLength: 8)
-                liveButton
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            VStack(alignment: .leading, spacing: 14) {
-                status
-                Spacer(minLength: 4)
-                liveButton
-            }
-            .padding(20)
-        }
-    }
-
-    private var liveButton: some View {
-        Button(action: onOpenQuota) {
-            HStack(spacing: 5) {
-                Text(LocalizedStringKey(liveActive ? "查看实时进度" : "打开实时看板"))
-                Image(systemName: "arrow.up.right")
-                    .font(.caption2.weight(.bold))
-            }
-        }
-        .buttonStyle(ContinuumGlassButtonStyle(prominent: false))
-        .help("查看 Antigravity 与 Codex 的实时任务状态")
-        .accessibilityIdentifier("home.live-progress")
     }
 }
 
@@ -513,7 +382,7 @@ struct MacEmptyLedger: View {
     }
 
     var body: some View {
-        ContinuumCard(padding: 22, cornerRadius: 20) {
+        ContinuumCard(padding: 22, cornerRadius: 22) {
             HStack(spacing: 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)

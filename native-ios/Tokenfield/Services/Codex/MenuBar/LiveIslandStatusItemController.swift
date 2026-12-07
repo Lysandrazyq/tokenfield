@@ -30,6 +30,9 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
         let startedAt: Date?
         let updatedAt: Date?
         let recentSteps: [StepItem]
+        let needsApprovalOrElevation: Bool
+        let isPrivilegeElevation: Bool
+        let permissionSummary: String?
     }
 
     struct StepItem: Identifiable, Equatable {
@@ -578,6 +581,17 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
             let lastAct = activities.last
             let module = lastAct?.module ?? Self.activityKindLabel(lastAct?.kind, workspace: nil, fallback: source.displayName)
             let detail = lastAct?.detail ?? Self.activityKindLabel(lastAct?.kind, workspace: nil, fallback: DashboardTaskLabels.phase(phase))
+            let elevationDetected = isActive && Self.detectPrivilegeElevation(module: module, detail: detail)
+            let needsApproval = phase == .waitingForApproval || phase == .waitingForInput || elevationDetected
+            let permissionSummary: String? = needsApproval
+                ? Self.buildPermissionSummary(
+                    phase: phase,
+                    isElevation: elevationDetected,
+                    module: module,
+                    detail: detail
+                )
+                : nil
+
             let item = SessionItem(
                 id: id,
                 source: source,
@@ -588,10 +602,21 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
                 phase: phase,
                 startedAt: startedAt,
                 updatedAt: lastActivityAt,
-                recentSteps: makeSteps(activities)
+                recentSteps: makeSteps(activities),
+                needsApprovalOrElevation: needsApproval,
+                isPrivilegeElevation: elevationDetected,
+                permissionSummary: permissionSummary
             )
-            let seg = isActive ? Self.makeSegment(source: source, phase: phase, latestKind: lastAct?.kind) : nil
-            collected.append(RankedSession(priority: prio, rank: rank, date: date, item: item, activities: activities, segment: seg))
+            let seg = isActive
+                ? Self.makeSegment(
+                    source: source,
+                    phase: phase,
+                    latestKind: lastAct?.kind,
+                    isElevation: elevationDetected
+                )
+                : nil
+            let effectivePriority = elevationDetected ? 4 : prio
+            collected.append(RankedSession(priority: effectivePriority, rank: rank, date: date, item: item, activities: activities, segment: seg))
         }
 
         if latestAntigravityConnected, let agy = latestAntigravity {
@@ -683,7 +708,7 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
             return lhs.date > rhs.date
         }
 
-        let topSessions = Array(collected.prefix(6).map(\.item))
+        let topSessions = Array(collected.prefix(8).map(\.item))
         model.sessions = topSessions
         if let selected = model.selectedSessionID, !topSessions.contains(where: { $0.id == selected }) {
             model.selectedSessionID = topSessions.first?.id
@@ -691,9 +716,31 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
             model.selectedSessionID = topSessions.first?.id
         }
 
-        let activeSegments = collected
-            .compactMap(\.segment)
-            .prefix(2)
+        // Notify macOS immediately when any monitored agent requests approval, admin elevation, or confirmation
+        // (display sleep safe, skipped when host app is already frontmost, clicking jumps straight to host app).
+        if !isPreviewing {
+            for candidate in topSessions where candidate.needsApprovalOrElevation {
+                NotificationService.current?.notifyAgentAttentionIfNeeded(
+                    source: candidate.source,
+                    sessionID: candidate.id,
+                    taskTitle: candidate.title,
+                    permissionDetail: candidate.permissionSummary ?? candidate.detail,
+                    isElevationOrApproval: candidate.phase == .waitingForApproval || candidate.isPrivilegeElevation
+                )
+            }
+        }
+
+        // Show every concurrent active task independently (up to 4 segments; +N overflow if >4).
+        let allActiveSegments = collected.compactMap(\.segment)
+        let displayedSegments: [PillSegment]
+        if allActiveSegments.count <= 4 {
+            displayedSegments = allActiveSegments
+        } else {
+            let overflow = allActiveSegments.count - 3
+            displayedSegments = Array(allActiveSegments.prefix(3)) + [
+                PillSegment(symbolName: "plus.circle.fill", label: "+\(overflow)")
+            ]
+        }
 
         if !isPreviewing {
             let primary = collected.first
@@ -702,7 +749,7 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
             model.activeSessionStartedAt = primary?.item.startedAt
             model.activeSessionLastActivityAt = primary?.item.updatedAt
             model.activeSource = primary?.item.source
-            model.activePillSegments = Array(activeSegments)
+            model.activePillSegments = displayedSegments
             if let primary {
                 model.activeModule = primary.item.module
                 model.activeDetail = primary.item.detail
@@ -712,6 +759,60 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
             }
         } else {
             model.activeSource = .antigravity
+        }
+    }
+
+    private static func detectPrivilegeElevation(module: String, detail: String) -> Bool {
+        let combined = "\(module) \(detail)".lowercased()
+        let keywords = [
+            "sudo", "管理员", "提权", "密码", "touch id", "apple watch",
+            "osascript", "administrator", "privilege", "escalat", "keychain",
+            "请求权限", "申请权限", "需要授权", "需要解锁"
+        ]
+        return keywords.contains { combined.contains($0) }
+    }
+
+    private static func buildPermissionSummary(
+        phase: CodexTaskPhase,
+        isElevation: Bool,
+        module: String,
+        detail: String
+    ) -> String {
+        if isElevation {
+            return "正在申请管理员权限 / 系统解锁：\(detail)"
+        }
+        if phase == .waitingForApproval {
+            return "正在等待审批（\(module)）：\(detail)"
+        }
+        return "等待你确认或回复：\(detail)"
+    }
+
+    private static func shortSourceTag(_ source: DevTaskSource) -> String {
+        switch source {
+        case .antigravity: return "AGY"
+        case .codex: return "Codex"
+        case .claudeCode: return "Claude"
+        case .geminiCLI: return "Gemini"
+        case .cursor: return "Cursor"
+        }
+    }
+
+    private static func compactActionLabel(phase: CodexTaskPhase, latestKind: CodexActivity.Kind?, isElevation: Bool) -> String {
+        if isElevation { return "提权" }
+        switch phase {
+        case .waitingForApproval: return "审批"
+        case .waitingForInput: return "回复"
+        default: break
+        }
+        switch latestKind {
+        case .command: return "命令"
+        case .fileChange: return "改码"
+        case .tool: return "工具"
+        case .thinking: return "思考"
+        case .message: return "回复"
+        case .compaction: return "整理"
+        case .started: return "启动"
+        default: return "运行"
         }
     }
 
@@ -735,21 +836,28 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
         return step
     }
 
-    private static func makeSegment(source: DevTaskSource, phase: CodexTaskPhase, latestKind: CodexActivity.Kind?) -> PillSegment {
+    private static func makeSegment(
+        source: DevTaskSource,
+        phase: CodexTaskPhase,
+        latestKind: CodexActivity.Kind?,
+        isElevation: Bool = false
+    ) -> PillSegment {
         let symbol: String
-        let label: String
-        switch phase {
-        case .waitingForApproval:
-            symbol = "exclamationmark.circle.fill"
-            label = "待审批"
-        case .waitingForInput:
-            symbol = "bubble.left.fill"
-            label = "待回复"
-        default:
-            symbol = source.symbolName
-            label = latestKind?.capsuleLabel ?? "执行中"
+        if isElevation {
+            symbol = "lock.shield.fill"
+        } else {
+            switch phase {
+            case .waitingForApproval:
+                symbol = "exclamationmark.circle.fill"
+            case .waitingForInput:
+                symbol = "bubble.left.fill"
+            default:
+                symbol = source.symbolName
+            }
         }
-        return PillSegment(symbolName: symbol, label: label)
+        let agent = shortSourceTag(source)
+        let action = compactActionLabel(phase: phase, latestKind: latestKind, isElevation: isElevation)
+        return PillSegment(symbolName: symbol, label: "\(agent)·\(action)")
     }
 
     // MARK: - Crisp Retina Capsule Rendering (Zero Layout Loop / ~0% CPU)
@@ -758,9 +866,9 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
         guard let item = statusItem, let button = item.button else { return }
         let rawSegments: [PillSegment]
         if (model.phase == .running || model.phase == .waitingForApproval || model.phase == .waitingForInput),
-           model.activePillSegments.count >= 2 {
-            // Multiple concurrent tasks: split capsule with a clean vertical divider showing what each side is doing
-            rawSegments = Array(model.activePillSegments.prefix(2))
+           !model.activePillSegments.isEmpty {
+            // Show every concurrent active task independently (up to 4 segments with vertical dividers)
+            rawSegments = Array(model.activePillSegments.prefix(4))
         } else {
             let symbolName = pillSymbol(phase: model.phase, sourceLabel: model.sourceLabel)
             rawSegments = [PillSegment(symbolName: symbolName, label: model.stepLabel)]
@@ -848,7 +956,13 @@ final class LiveIslandStatusItemController: NSObject, NSPopoverDelegate {
             }
             contentWidth += seg.symbolSize.width + iconGap + ceil(seg.labelSize.width)
         }
-        let maxCapsuleWidth: CGFloat = measured.count > 1 ? 264 : 164
+        let maxCapsuleWidth: CGFloat
+        switch measured.count {
+        case 0, 1: maxCapsuleWidth = 172
+        case 2: maxCapsuleWidth = 270
+        case 3: maxCapsuleWidth = 368
+        default: maxCapsuleWidth = 440
+        }
         let width = max(58, min(maxCapsuleWidth, ceil(contentWidth)))
         let height: CGFloat = 21
 

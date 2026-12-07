@@ -27,6 +27,7 @@ struct HomeView: View {
     @AppStorage("features.billing-planning.enabled.v1") private var billingPlanningEnabled = true
     @Namespace private var serviceRail
     #if os(macOS)
+    @Environment(AgentVisibilityPreferences.self) private var agentVisibility
     @State private var showingBackupImport = false
     #endif
     var onShowReport: () -> Void = { }
@@ -132,14 +133,15 @@ struct HomeView: View {
 
     #if os(macOS)
     private var macSubtitle: String {
+        let count = max(1, agentVisibility.enabledSources.count)
         guard billingPlanningEnabled else {
-            return "纯粹额度与开发进度模式 · 可在设置中随时重新开启账单规划"
+            return "实时监测 \(count) 个智能体与近 12 周消耗热力图"
         }
         let spend = SpendPresentation(backup: store.backup, catalog: store.catalog)
         if store.accounts.isEmpty {
-            return "实时掌握 Codex 额度、开发任务进度与 AI 订阅花费"
+            return "实时监测 \(count) 个智能体 · 订阅账本已开启"
         }
-        return "管理 \(store.accounts.count) 个 AI 服务 · 本月估算支出 \(spend.totalMoney)"
+        return "实时监测 \(count) 个智能体 · 本月估算支出 \(spend.totalMoney)"
     }
     #endif
 

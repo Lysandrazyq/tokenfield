@@ -612,4 +612,18 @@ final class GitHubCardTests: XCTestCase {
         XCTAssertEqual(summary.todayTokens, 1_020_000)
         XCTAssertNotNil(summary.equivalentAPIValue)
     }
+
+    func testCustomAutoPublishIntervalClampsAndDecodesLegacyJSON() throws {
+        XCTAssertEqual(GitHubCardConfig.clampAutoPublishInterval(5), 15)
+        XCTAssertEqual(GitHubCardConfig.clampAutoPublishInterval(60), 60)
+        XCTAssertEqual(GitHubCardConfig.clampAutoPublishInterval(99_999), 10_080)
+        XCTAssertEqual(GitHubCardConfig.formatAutoPublishInterval(30), "每 30 分钟")
+        XCTAssertEqual(GitHubCardConfig.formatAutoPublishInterval(180), "每 3 小时")
+        XCTAssertEqual(GitHubCardConfig.formatAutoPublishInterval(1440), "每天一次（24 小时）")
+
+        let legacyJSON = #"{"enabled":true,"repository":"alice/alice","deviceName":"Mac","autoPublishDaily":true}"#
+        let decoded = try JSONDecoder().decode(GitHubCardConfig.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(decoded.clampedAutoPublishIntervalMinutes, 1440)
+        XCTAssertEqual(decoded.autoPublishIntervalSeconds, 86_400)
+    }
 }

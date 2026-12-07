@@ -177,22 +177,23 @@ struct RootView: View {
                 ContinuumCanvasBackdrop()
                 NavigationStack(path: $detailPath) {
                     ZStack {
+                        let pageTransition = TokenfieldMotion.stageTransition(forward: navigationForward, reduceMotion: reduceMotion)
                         switch tab {
                         case 1 where billingPlanningEnabled:
                             CompareView()
-                                .transition(.opacity)
+                                .transition(pageTransition)
                         case 2 where billingPlanningEnabled:
                             ReportView()
-                                .transition(.opacity)
+                                .transition(pageTransition)
                         case 3:
                             SettingsView(
                                 editing: $settingsEditing,
                                 onOpenModeWizard: { showingWelcome = true }
                             )
-                            .transition(.opacity)
+                            .transition(pageTransition)
                         case 4:
                             CodexDashboard(focusRequest: codexFocusRequest, alertsRequest: codexAlertsRequest, trendsRequest: codexTrendsRequest)
-                                .transition(.opacity)
+                                .transition(pageTransition)
                         default:
                             HomeView(
                                 onShowReport: { navigateTo(2) },
@@ -201,7 +202,7 @@ struct RootView: View {
                                 onShowCodex: { navigateTo(4) },
                                 onShowTrends: { notifications.codexNavigation.openTrends() }
                             )
-                            .transition(.opacity)
+                            .transition(pageTransition)
                         }
                     }
                     .animation(TokenfieldMotion.page(reduceMotion: reduceMotion), value: tab)
@@ -760,25 +761,33 @@ private struct ContinuumSidebarItem: View {
                         .transition(.opacity)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8.5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(BrandPalette.accent.opacity(scheme == .dark ? 0.20 : 0.12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(BrandPalette.accent.opacity(scheme == .dark ? 0.28 : 0.18), lineWidth: 0.75)
-                        )
-                        .matchedGeometryEffect(id: "sidebar-active-bg", in: namespace)
+                    if #available(macOS 26.0, *) {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(BrandPalette.accent.opacity(scheme == .dark ? 0.16 : 0.10))
+                            .glassEffect(.regular.tint(BrandPalette.accent.opacity(0.18)).interactive(), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .matchedGeometryEffect(id: "sidebar-active-bg", in: namespace)
+                    } else {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(BrandPalette.accent.opacity(scheme == .dark ? 0.20 : 0.12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(BrandPalette.accent.opacity(scheme == .dark ? 0.28 : 0.18), lineWidth: 0.75)
+                            )
+                            .matchedGeometryEffect(id: "sidebar-active-bg", in: namespace)
+                    }
                 } else if isHovered {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.primary.opacity(scheme == .dark ? 0.08 : 0.055))
                 }
             }
+            .offset(x: !isSelected && isHovered && !reduceMotion ? 2 : 0)
             .animation(TokenfieldMotion.selection(reduceMotion: reduceMotion), value: isSelected)
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering in

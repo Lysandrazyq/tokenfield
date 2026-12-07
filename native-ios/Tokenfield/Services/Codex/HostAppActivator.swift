@@ -62,7 +62,7 @@ enum HostAppActivator {
         if app.isHidden {
             app.unhide()
         }
-        // Cooperative `app.activate()` on macOS 14+ can silently no-op when invoked from a menu bar popover.
+        // Cooperative `app.activate()` on macOS 14+ can silently no-op when invoked from a menu bar popover or notification.
         // Opening the running bundle via NSWorkspace reliably brings its windows forward across Spaces.
         if let bundleURL = app.bundleURL {
             let config = NSWorkspace.OpenConfiguration()
@@ -72,6 +72,25 @@ enum HostAppActivator {
         }
         app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         return true
+    }
+
+    /// Returns true if the target agent's host app is already the frontmost active macOS application.
+    static func isHostFrontmost(for source: DevTaskSource) -> Bool {
+        guard let front = NSWorkspace.shared.frontmostApplication else { return false }
+        let bid = (front.bundleIdentifier ?? "").lowercased()
+        let name = (front.localizedName ?? "").lowercased()
+        switch source {
+        case .antigravity:
+            return bid.contains("antigravity") || name.contains("antigravity")
+        case .codex:
+            return bid.contains("codex") || name.contains("codex")
+        case .claudeCode:
+            return bid.contains("claude") || name.contains("claude")
+        case .geminiCLI:
+            return terminalBundleIDs.contains { $0.lowercased() == bid }
+        case .cursor:
+            return bid == "com.todesktop.230313mzl4w4u92" || name.contains("cursor")
+        }
     }
 
     private static func firstTerminal(in running: [NSRunningApplication]) -> NSRunningApplication? {

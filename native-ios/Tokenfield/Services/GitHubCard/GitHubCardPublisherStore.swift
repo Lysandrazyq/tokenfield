@@ -34,7 +34,7 @@ enum GitHubCardPublishError: LocalizedError, Equatable {
         case .featureDisabled:
             return "请先开启「GitHub 主页卡片」开关后再发布。"
         case .invalidRepository:
-            return "目标仓库格式无效，请输入 owner/repo（例如 yourname/yourname）。"
+            return "目标仓库格式无效，请输入 owner/repo（例如 owner/repo）。"
         case .missingLocalDirectory:
             return "请先选择一个已克隆到本地的 GitHub 仓库文件夹。"
         case .staleBookmark:
@@ -172,7 +172,7 @@ final class GitHubCardPublisherStore {
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let gitRunner: any GitCommandRunning
-    @ObservationIgnored private var lastAutoAttemptDay: String?
+    @ObservationIgnored private var lastAutoAttemptAt: Date?
 
     init(
         defaults: UserDefaults = .standard,
@@ -196,7 +196,7 @@ final class GitHubCardPublisherStore {
     func chooseRepositoryFolder() {
         let panel = NSOpenPanel()
         panel.title = "选择本地 GitHub 仓库文件夹"
-        panel.message = "请选择已克隆到本地的 GitHub 主页仓库文件夹（例如 \(config.sanitizedRepository ?? "owner/repo")）。Tokenfield 仅写入 tokenfield/ 下的 SVG 与聚合数字账本，不接触任何凭据。"
+        panel.message = "请选择已克隆到本地的 GitHub 主页仓库文件夹（例如 \(config.sanitizedRepository ?? GitHubCardConfig.defaultRepository)）。Tokenfield 仅写入 tokenfield/ 下的 SVG 与聚合数字账本，不接触任何凭据。"
         panel.prompt = "选择此仓库"
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -385,7 +385,7 @@ final class GitHubCardPublisherStore {
         )
     }
 
-    /// Invoked from the existing in-app periodic timer loop; no launchd or background daemon is created.
+    /// Invoked from the existing in-app periodic timer loop; respects user-configured interval without creating launchd daemons.
     func evaluateDailyAutoPublishIfNeeded(
         inputProvider: () -> GitHubCardAggregationInput,
         now: Date = Date(),
@@ -398,11 +398,15 @@ final class GitHubCardPublisherStore {
               config.sanitizedRepository != nil else {
             return
         }
-        let today = DateCodec.day(now, calendar: calendar)
-        guard config.lastPublishedDay != today, lastAutoAttemptDay != today else {
+        let interval = config.autoPublishIntervalSeconds
+        if let lastPublished = config.lastPublishedAt, now.timeIntervalSince(lastPublished) < interval {
             return
         }
-        lastAutoAttemptDay = today
+        let retryCooldown = min(interval, 600)
+        if let lastAttempt = lastAutoAttemptAt, now.timeIntervalSince(lastAttempt) < retryCooldown {
+            return
+        }
+        lastAutoAttemptAt = now
         _ = await publishNow(input: inputProvider(), now: now, calendar: calendar)
     }
 
