@@ -4,15 +4,23 @@ import TokenfieldCore
 struct WelcomeView: View {
     let onAddAccount: () -> Void
     let onDismiss: () -> Void
+    @Environment(AppStore.self) private var store
+    #if os(macOS)
+    @Environment(AgentVisibilityPreferences.self) private var agentVisibility
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.tokenfieldStartWalkthrough) private var startWalkthrough
+    @AppStorage(AppLocalization.storageKey) private var appLanguage = "system"
     @AppStorage("features.billing-planning.enabled.v1") private var billingPlanningEnabled = true
     @State private var page = 0
+    @State private var movingForward = true
+
+    private let totalPages = 3
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 22) {
                     HStack {
                         HStack(spacing: 8) {
                             Image(systemName: "circle.dotted.and.circle")
@@ -22,30 +30,33 @@ struct WelcomeView: View {
                                 .font(.subheadline.weight(.semibold))
                         }
                         Spacer()
-                        Text("\(page + 1) / 2")
+                        Text("\(page + 1) / \(totalPages)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
 
-                    if page == 0 {
-                        modeSelectionStep
-                            .transition(TokenfieldMotion.paneTransition(forward: true, reduceMotion: reduceMotion))
-                    } else {
-                        quickStartStep
-                            .transition(TokenfieldMotion.paneTransition(forward: true, reduceMotion: reduceMotion))
+                    Group {
+                        if page == 0 {
+                            localeAndCurrencyStep
+                        } else if page == 1 {
+                            modeSelectionStep
+                        } else {
+                            quickStartStep
+                        }
                     }
+                    .transition(TokenfieldMotion.paneTransition(forward: movingForward, reduceMotion: reduceMotion))
 
                     HStack(spacing: 6) {
-                        ForEach(0..<2, id: \.self) { index in
+                        ForEach(0..<totalPages, id: \.self) { index in
                             Capsule()
                                 .fill(index == page ? BrandPalette.accent : Color.primary.opacity(0.14))
                                 .frame(width: index == page ? 26 : 7, height: 5)
                         }
                     }
                     .animation(TokenfieldMotion.selection(reduceMotion: reduceMotion), value: page)
-                    .accessibilityLabel("第 \(page + 1) 步，共 2 步")
+                    .accessibilityLabel("第 \(page + 1) 步，共 \(totalPages) 步")
 
-                    Text("全部数据与配置均保存在本机，只读监测不读取聊天正文与命令输出，以上模式随时可在「设置 → 工作空间模式」中重新调整。")
+                    Text("全部数据与配置均保存在本机，只读监测不读取聊天正文与命令输出，以上偏好随时可在「设置」中重新调整。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -54,18 +65,47 @@ struct WelcomeView: View {
                         VStack(spacing: 10) {
                             if page == 0 {
                                 Button {
+                                    movingForward = true
                                     withAnimation(TokenfieldMotion.page(reduceMotion: reduceMotion)) {
                                         page = 1
                                     }
                                 } label: {
                                     HStack {
-                                        Text("下一步")
+                                        Text("继续")
                                         Spacer()
                                         Image(systemName: "arrow.right")
                                     }
                                 }
                                 .modifier(PrimaryActionStyle())
                                 .accessibilityIdentifier("welcome.next")
+                            } else if page == 1 {
+                                HStack(spacing: 10) {
+                                    Button {
+                                        movingForward = false
+                                        withAnimation(TokenfieldMotion.page(reduceMotion: reduceMotion)) {
+                                            page = 0
+                                        }
+                                    } label: {
+                                        Text("上一步").nativeExpandedActionLabel()
+                                    }
+                                    .modifier(SecondaryActionStyle())
+                                    .accessibilityIdentifier("welcome.back")
+
+                                    Button {
+                                        movingForward = true
+                                        withAnimation(TokenfieldMotion.page(reduceMotion: reduceMotion)) {
+                                            page = 2
+                                        }
+                                    } label: {
+                                        HStack {
+                                            Text("下一步")
+                                            Spacer()
+                                            Image(systemName: "arrow.right")
+                                        }
+                                    }
+                                    .modifier(PrimaryActionStyle())
+                                    .accessibilityIdentifier("welcome.next")
+                                }
                             } else {
                                 Button {
                                     onDismiss()
@@ -84,8 +124,9 @@ struct WelcomeView: View {
 
                                 HStack(spacing: 10) {
                                     Button {
+                                        movingForward = false
                                         withAnimation(TokenfieldMotion.page(reduceMotion: reduceMotion)) {
-                                            page = 0
+                                            page = 1
                                         }
                                     } label: {
                                         Text("上一步").nativeExpandedActionLabel()
@@ -109,7 +150,7 @@ struct WelcomeView: View {
                         }
                     }
                 }
-                .frame(maxWidth: 500, alignment: .leading)
+                .frame(maxWidth: 520, alignment: .leading)
                 .padding(NativeLayoutMetrics.pageInset)
                 .frame(maxWidth: .infinity)
             }
@@ -121,7 +162,126 @@ struct WelcomeView: View {
                 }
             }
         }
+        .onChange(of: appLanguage) { _, next in
+            let target = SystemLocaleDefaults.defaultCurrency(forLanguagePreference: next)
+            if store.settings.displayCurrency != target {
+                _ = store.setDisplayCurrency(target)
+            }
+        }
         .nativeEditorSize(height: 680)
+    }
+
+    private var localeAndCurrencyStep: some View {
+        let detected = SystemLocaleDefaults.resolve()
+        let isEN = AppLocalization.isEnglish(preference: appLanguage)
+        let detectedLangText = detected.languageCode == "en" ? "English" : "简体中文"
+        let detectedCurrencyText = detected.currency.displayName
+        let systemHint: String = {
+            if detected.matchedSystemCurrency {
+                return isEN
+                    ? "Auto-detected from system: \(detectedLangText) · \(detectedCurrencyText)"
+                    : "已自动读取系统默认：\(detectedLangText) · \(detectedCurrencyText)"
+            }
+            return isEN
+                ? "System currency unavailable; defaulted to \(detectedLangText) · \(detectedCurrencyText)"
+                : "未匹配到系统币种，已默认设为：\(detectedLangText) · \(detectedCurrencyText)"
+        }()
+
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("欢迎使用 Tokenfield")
+                    .font(.title2.bold())
+                Text("先确认你的界面语言与默认币种，1 分钟完成初始化。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            ContinuumCard(padding: 16, cornerRadius: 16) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "globe")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(BrandPalette.accent)
+                        Text(systemHint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(BrandPalette.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("应用语言")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        CohesiveSegmentedBar(
+                            items: [
+                                .init("system", title: "跟随系统", symbol: "globe"),
+                                .init("zh-Hans", title: "简体中文"),
+                                .init("en", title: "English")
+                            ],
+                            selection: $appLanguage
+                        )
+                        .accessibilityIdentifier("welcome.language")
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("默认显示币种")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        CohesiveSegmentedBar(
+                            items: Currency.allCases.map { .init($0, title: $0.shortLabel) },
+                            selection: Binding(
+                                get: { store.settings.displayCurrency },
+                                set: { _ = store.setDisplayCurrency($0) }
+                            )
+                        )
+                        .accessibilityIdentifier("welcome.currency")
+                    }
+                }
+            }
+
+            ContinuumCard(padding: 16, cornerRadius: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    welcomeHighlightRow(
+                        symbol: "waveform.path.ecg",
+                        title: "多 Agent 实时进度与菜单栏胶囊",
+                        detail: "同屏掌握 Antigravity、Codex、Claude Code、Gemini CLI 与 Cursor 的实时状态。"
+                    )
+                    welcomeHighlightRow(
+                        symbol: "gauge.with.dots.needle.50percent",
+                        title: "5h / 7d 额度与 GitHub Token 卡片",
+                        detail: "精准统计跨工具 Token 消耗、等价 API 价值与重置倒计时。"
+                    )
+                    welcomeHighlightRow(
+                        symbol: "hand.raised.fill",
+                        title: "100% 本地只读，绝不上云",
+                        detail: "不读取对话正文、源码或命令输出，也无需填写任何 API Key。"
+                    )
+                }
+            }
+        }
+    }
+
+    private func welcomeHighlightRow(symbol: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 11) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(BrandPalette.accent)
+                .frame(width: 28, height: 28)
+                .background(BrandPalette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(LocalizedStringKey(title))
+                    .font(.subheadline.weight(.semibold))
+                Text(LocalizedStringKey(detail))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private func applyPreset(_ preset: WorkspaceModePreset) {
@@ -140,13 +300,55 @@ struct WelcomeView: View {
     private var modeSelectionStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("选择你的工作空间模式")
+                Text("选择你的工作空间与监测工具")
                     .font(.title2.bold())
-                Text("先点一键预设或自由多选，不需要的模块会自动隐藏，保持界面清爽。")
+                Text("先勾出常用 Agent 与工作空间模块，不需要的模块会自动隐藏，保持界面清爽。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            #if os(macOS)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("监测的本地 Agent")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 8)], spacing: 8) {
+                    ForEach(DevTaskSource.allCases, id: \.self) { source in
+                        let enabled = agentVisibility.isEnabled(source)
+                        Button {
+                            withAnimation(TokenfieldMotion.selection(reduceMotion: reduceMotion)) {
+                                agentVisibility.setEnabled(source, !enabled)
+                            }
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: source.symbolName)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(enabled ? BrandPalette.accent : .secondary)
+                                Text(source.displayName)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(enabled ? .primary : .secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 2)
+                                Image(systemName: enabled ? "checkmark.circle.fill" : "circle")
+                                    .font(.caption)
+                                    .foregroundStyle(enabled ? BrandPalette.accent : Color.secondary.opacity(0.45))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .continuumGlass(in: RoundedRectangle(cornerRadius: 11, style: .continuous), interactive: true)
+                            .overlay {
+                                if enabled {
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .strokeBorder(BrandPalette.accent.opacity(0.4), lineWidth: 1)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            #endif
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 ForEach(WorkspaceModePreset.allCases) { preset in
@@ -210,18 +412,49 @@ struct WelcomeView: View {
             }
 
             ContinuumCard(padding: 16, cornerRadius: 16) {
-                HStack(spacing: 12) {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.title3)
-                        .foregroundStyle(BrandPalette.accent)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("已选工作空间模式")
-                            .font(.subheadline.weight(.semibold))
-                        Text(selectedModeSummary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "globe")
+                            .font(.title3)
+                            .foregroundStyle(BrandPalette.accent)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("语言与默认币种")
+                                .font(.subheadline.weight(.semibold))
+                            Text("\(languageDisplayLabel) · \(store.settings.displayCurrency.displayName)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    Divider()
+                    HStack(spacing: 12) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.title3)
+                            .foregroundStyle(BrandPalette.accent)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("已选工作空间模式")
+                                .font(.subheadline.weight(.semibold))
+                            Text(selectedModeSummary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    #if os(macOS)
+                    Divider()
+                    HStack(spacing: 12) {
+                        Image(systemName: "sparkles")
+                            .font(.title3)
+                            .foregroundStyle(BrandPalette.accent)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("已启用本地监测")
+                                .font(.subheadline.weight(.semibold))
+                            Text(enabledAgentsSummary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    #endif
                 }
             }
 
@@ -243,9 +476,30 @@ struct WelcomeView: View {
         }
     }
 
+    private var languageDisplayLabel: String {
+        switch appLanguage {
+        case "zh-Hans": return "简体中文"
+        case "en": return "English"
+        default:
+            let resolved = AppLocalization.isEnglish(preference: "system") ? "English" : "简体中文"
+            return AppLocalization.isEnglish(preference: appLanguage) ? "System (\(resolved))" : "跟随系统（\(resolved)）"
+        }
+    }
+
+    #if os(macOS)
+    private var enabledAgentsSummary: String {
+        let enabled = DevTaskSource.allCases.filter { agentVisibility.isEnabled($0) }.map(\.displayName)
+        if enabled.isEmpty {
+            return AppLocalization.isEnglish(preference: appLanguage) ? "None selected yet" : "暂未开启，可随时在设置中打开"
+        }
+        return enabled.joined(separator: " · ")
+    }
+    #endif
+
     private var selectedModeSummary: String {
-        var parts = ["核心监测"]
-        if billingPlanningEnabled { parts.append("订阅账单") }
+        let isEN = AppLocalization.isEnglish(preference: appLanguage)
+        var parts = [isEN ? "Core Monitor" : "核心监测"]
+        if billingPlanningEnabled { parts.append(isEN ? "Billing" : "订阅账单") }
         return parts.joined(separator: " + ")
     }
 

@@ -458,4 +458,75 @@ final class GitHubCardTests: XCTestCase {
         XCTAssertTrue(dailyEN.contains("Peak Day"))
         XCTAssertTrue(dailyEN.contains("Active Days"))
     }
+
+    func testAntigravityMultiDayWithCacheReadsAndUpsertPreservesCodexHistory() throws {
+        let cal = shanghaiCalendar
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 18, minute: 0))!
+
+        let existingLedger = [
+            GitHubCardDailyRecord(
+                date: "2026-12-01",
+                codex: 76_000_000,
+                antigravity: 0,
+                estimatedCostUSD: 14.5
+            )
+        ]
+
+        let agySnapshot = AntigravityMonitorSnapshot(
+            sessions: [],
+            scannedAt: now,
+            warnings: 0,
+            quotaBridge: nil,
+            dailyTokenUsage: [
+                AntigravityDailyTokenUsage(
+                    date: "2026-12-01",
+                    model: "gemini-4-neon-high",
+                    inputTokens: 4_000_000,
+                    outputTokens: 500_000,
+                    cacheReadTokens: 48_000_000,
+                    totalTokens: 52_500_000,
+                    requests: 120,
+                    lastActivityAt: now
+                ),
+                AntigravityDailyTokenUsage(
+                    date: "2026-12-07",
+                    model: "gemini-4-neon-high",
+                    inputTokens: 600_000,
+                    outputTokens: 120_000,
+                    cacheReadTokens: 9_500_000,
+                    totalTokens: 10_220_000,
+                    requests: 80,
+                    lastActivityAt: now
+                )
+            ]
+        )
+
+        let input = GitHubCardAggregationInput(
+            codexSnapshot: nil,
+            antigravitySnapshot: agySnapshot,
+            accounts: [],
+            usages: [],
+            catalog: .bundled,
+            settings: AppSettings(usdRate: 7.1, displayCurrency: .cny)
+        )
+
+        let bundle = GitHubCardAggregator.buildBundle(
+            existingDeviceRecords: existingLedger,
+            input: input,
+            now: now,
+            calendar: cal
+        )
+
+        let merged = GitHubCardLedger.parseJSONL(bundle.deviceJSONL)
+        XCTAssertEqual(merged.count, 2)
+        XCTAssertEqual(merged[0].date, "2026-12-01")
+        XCTAssertEqual(merged[0].codex, 76_000_000)
+        XCTAssertEqual(merged[0].antigravity, 52_500_000)
+        XCTAssertEqual(merged[0].total, 128_500_000)
+        XCTAssertGreaterThan(merged[0].estimatedCostUSD ?? 0, 14.5)
+        XCTAssertEqual(merged[1].date, "2026-12-07")
+        XCTAssertEqual(merged[1].antigravity, 10_220_000)
+        XCTAssertGreaterThan(merged[1].estimatedCostUSD ?? 0, 0)
+        XCTAssertEqual(bundle.summary.cumulativeTokens, 138_720_000)
+    }
 }

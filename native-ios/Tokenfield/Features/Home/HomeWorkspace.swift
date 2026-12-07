@@ -123,37 +123,49 @@ struct HomeWorkspace: View {
     }
 
     private var antigravityResetReading: MacOverviewReading {
+        let nativeToday = antigravity.snapshot?.dailyTokenUsage.first(where: { $0.date == DateCodec.day(now) })
         if let bridge = antigravity.snapshot?.quotaBridge, bridge.hasAnyUsage {
-            if let five = bridge.fiveHour {
-                let current = five.isCurrent(at: now)
+            if let five = bridge.fiveHour, five.isCurrent(at: now) {
                 let usedText = "已耗 \(Int(five.usedPercent.rounded()))%"
                 let remText = WorkspaceUsageLabel.percent(five.remainingPercent)
                 var details = [usedText]
-                if let reset = five.resetsAt, current {
+                if let reset = five.resetsAt {
                     details.append("预计 \(WorkspaceUsageLabel.time(reset, now: now)) 重置")
                 }
-                if let today = bridge.todayUsage, today.totalTokens > 0 {
-                    details.append("今日 \(AntigravityQuotaBridgeSnapshot.formatTokens(today.totalTokens)) tok")
+                let todayTotal = max(bridge.todayUsage?.effectiveTotalTokens ?? 0, nativeToday?.effectiveTotalTokens ?? 0)
+                if todayTotal > 0 {
+                    details.append("今日 \(AntigravityQuotaBridgeSnapshot.formatTokens(todayTotal)) tok")
                 }
                 return MacOverviewReading(
                     title: "Antigravity 5h 剩余",
-                    value: current ? remText : "上次 \(remText)",
+                    value: remText,
                     detail: details.joined(separator: " · "),
                     stamp: "插件直连",
-                    progress: current ? five.remainingPercent / 100 : nil,
-                    warning: current && five.remainingPercent <= 20
+                    progress: five.remainingPercent / 100,
+                    warning: five.remainingPercent <= 20
                 )
             }
-            if let today = bridge.todayUsage, today.totalTokens > 0 {
+            let todayTotal = max(bridge.todayUsage?.effectiveTotalTokens ?? 0, nativeToday?.effectiveTotalTokens ?? 0)
+            let todayReqs = max(bridge.todayUsage?.requests ?? 0, nativeToday?.requests ?? 0)
+            if todayTotal > 0 {
                 return MacOverviewReading(
                     title: "Antigravity 今日消耗",
-                    value: "\(AntigravityQuotaBridgeSnapshot.formatTokens(today.totalTokens)) tok",
-                    detail: "共 \(today.requests) 次模型调用 · 已通过插件实时同步",
+                    value: "\(AntigravityQuotaBridgeSnapshot.formatTokens(todayTotal)) tok",
+                    detail: "共 \(todayReqs) 次模型调用 · 已通过插件实时同步",
                     stamp: "插件直连",
                     progress: nil,
                     warning: false
                 )
             }
+        } else if let nativeToday, nativeToday.effectiveTotalTokens > 0 {
+            return MacOverviewReading(
+                title: "Antigravity 今日消耗",
+                value: "\(AntigravityQuotaBridgeSnapshot.formatTokens(nativeToday.effectiveTotalTokens)) tok",
+                detail: "共 \(nativeToday.requests) 次模型调用 · 本地只读统计",
+                stamp: "本地只读",
+                progress: nil,
+                warning: false
+            )
         }
         let agyAccount = store.accounts.first {
             $0.provider == "gemini"

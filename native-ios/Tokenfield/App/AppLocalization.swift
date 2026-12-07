@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import TokenfieldCore
 
 enum AppLocalization {
     static let storageKey = "appLanguage"
@@ -8,39 +9,27 @@ enum AppLocalization {
         UserDefaults.standard.string(forKey: storageKey) ?? "system"
     }
 
-    static func locale(for preference: String) -> Locale {
+    static func resolvedLanguageCode(for preference: String = currentPreference) -> String {
         switch preference {
         case "zh-Hans":
-            return Locale(identifier: "zh-Hans")
+            return "zh-Hans"
         case "en":
-            return Locale(identifier: "en")
+            return "en"
         default:
-            return .autoupdatingCurrent
+            return SystemLocaleDefaults.resolve().languageCode
         }
+    }
+
+    static func locale(for preference: String) -> Locale {
+        Locale(identifier: resolvedLanguageCode(for: preference))
     }
 
     static func isEnglish(preference: String = currentPreference) -> Bool {
-        switch preference {
-        case "en":
-            return true
-        case "zh-Hans":
-            return false
-        default:
-            let preferred = Locale.preferredLanguages.first ?? "zh-Hans"
-            return preferred.lowercased().hasPrefix("en")
-        }
+        resolvedLanguageCode(for: preference) == "en"
     }
 
     static func bundle(for preference: String = currentPreference) -> Bundle {
-        let code: String
-        switch preference {
-        case "en":
-            code = "en"
-        case "zh-Hans":
-            code = "zh-Hans"
-        default:
-            code = isEnglish(preference: "system") ? "en" : "zh-Hans"
-        }
+        let code = resolvedLanguageCode(for: preference)
         if let path = Bundle.main.path(forResource: code, ofType: "lproj"),
            let localizedBundle = Bundle(path: path) {
             return localizedBundle

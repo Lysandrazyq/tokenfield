@@ -1123,6 +1123,17 @@
         }
       }
     },
+    "100% 本地只读，绝不上云": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "100% Local Read-Only, Zero Cloud Upload"
+          }
+        }
+      }
+    },
     "14 天": {
       "extractionState": "manual",
       "localizations": {
@@ -1345,6 +1356,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Live 5-source agent progress, menu bar capsule, 5h/7d dual-arc quota rings, and waste alerts"
+          }
+        }
+      }
+    },
+    "5h / 7d 额度与 GitHub Token 卡片": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5h / 7d Quotas & GitHub Token Cards"
           }
         }
       }
@@ -4106,6 +4128,17 @@
         }
       }
     },
+    "不读取对话正文、源码或命令输出，也无需填写任何 API Key。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Never reads chat text, source code, or terminal output — no API keys required."
+          }
+        }
+      }
+    },
     "不追踪": {
       "extractionState": "manual",
       "localizations": {
@@ -4921,6 +4954,23 @@
         }
       }
     },
+    "任务胶囊": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On Task"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任务胶囊"
+          }
+        }
+      }
+    },
     "任务自动化钩子": {
       "extractionState": "manual",
       "localizations": {
@@ -5257,6 +5307,17 @@
         }
       }
     },
+    "保存 PNG…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save PNG…"
+          }
+        }
+      }
+    },
     "保存到团队看板": {
       "extractionState": "manual",
       "localizations": {
@@ -5450,6 +5511,23 @@
         }
       }
     },
+    "偏紧": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Low"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "偏紧"
+          }
+        }
+      }
+    },
     "停止…": {
       "extractionState": "manual",
       "localizations": {
@@ -5490,6 +5568,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stop This Task Round?"
+          }
+        }
+      }
+    },
+    "停用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用"
           }
         }
       }
@@ -5555,6 +5650,17 @@
         }
       }
     },
+    "先勾出常用 Agent 与工作空间模块，不需要的模块会自动隐藏，保持界面清爽。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick the agents and modules you use; disabled modules stay tucked away."
+          }
+        }
+      }
+    },
     "先点一键预设或自由多选，不需要的模块会自动隐藏，保持界面清爽。": {
       "extractionState": "manual",
       "localizations": {
@@ -5573,6 +5679,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Review changes clearly before restoring to any snapshot."
+          }
+        }
+      }
+    },
+    "先确认你的界面语言与默认币种，1 分钟完成初始化。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm your language and default currency to finish setup in a minute."
           }
         }
       }
@@ -5645,6 +5762,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Free Trial Ending"
+          }
+        }
+      }
+    },
+    "免配置 Git 也能一键导出 @2x 高清分享图": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export @2x Retina PNG cards even without Git configured"
           }
         }
       }
@@ -5744,6 +5872,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "All Assignees"
+          }
+        }
+      }
+    },
+    "全部数据与配置均保存在本机，只读监测不读取聊天正文与命令输出，以上偏好随时可在「设置」中重新调整。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All data and preferences stay on this Mac in read-only mode. You can change any setting anytime in Settings."
           }
         }
       }
@@ -7394,6 +7533,17 @@
         }
       }
     },
+    "同屏掌握 Antigravity、Codex、Claude Code、Gemini CLI 与 Cursor 的实时状态。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track Antigravity, Codex, Claude Code, Gemini CLI, and Cursor side by side in real time."
+          }
+        }
+      }
+    },
     "同步与备份": {
       "extractionState": "manual",
       "localizations": {
@@ -7819,6 +7969,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "~800-character reply with a few turns of history; official rate: 1 token ≈ 1.5–2 CJK characters"
+          }
+        }
+      }
+    },
+    "团队": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Team"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "团队"
           }
         }
       }
@@ -8450,6 +8617,17 @@
         }
       }
     },
+    "复制高清分享图": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Share PNG"
+          }
+        }
+      }
+    },
     "复盘周期": {
       "extractionState": "manual",
       "localizations": {
@@ -8501,6 +8679,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Appearance and notification permissions remain per device. Check iCloud status in Settings for availability."
+          }
+        }
+      }
+    },
+    "多 Agent 实时进度与菜单栏胶囊": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Multi-Agent Activity & Menu Bar Capsule"
           }
         }
       }
@@ -9259,6 +9448,23 @@
         }
       }
     },
+    "导出不含聊天正文与账号详情的复盘摘要卡片，可直接保存到相册或分享。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export a recap summary card without chat text or account details, ready to save or share."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出不含聊天正文与账号详情的复盘摘要卡片，可直接保存到相册或分享。"
+          }
+        }
+      }
+    },
     "导出与分享": {
       "extractionState": "manual",
       "localizations": {
@@ -9905,6 +10111,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enabled · Launches Menu Bar Capsule silently at login (no main window)"
+          }
+        }
+      }
+    },
+    "已启用本地监测": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled Local Monitors"
           }
         }
       }
@@ -10577,6 +10794,23 @@
         }
       }
     },
+    "已耗尽": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depleted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已耗尽"
+          }
+        }
+      }
+    },
     "已联动手机推送哨兵：余额 ≤ ¥%lld 或超出月软预算时自动推送（12h 冷却）": {
       "extractionState": "manual",
       "localizations": {
@@ -10904,6 +11138,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Currency"
+          }
+        }
+      }
+    },
+    "常驻胶囊": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capsule"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常驻胶囊"
           }
         }
       }
@@ -15272,6 +15523,23 @@
         }
       }
     },
+    "未启用 · 可随时开启随系统静默启动": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disabled · Enable anytime for silent login startup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未启用 · 可随时开启随系统静默启动"
+          }
+        }
+      }
+    },
     "未命名成员": {
       "extractionState": "manual",
       "localizations": {
@@ -15500,6 +15768,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Org Billing Not Connected"
+          }
+        }
+      }
+    },
+    "未追踪": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untracked"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未追踪"
           }
         }
       }
@@ -16491,6 +16776,17 @@
         }
       }
     },
+    "检测中…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testing…"
+          }
+        }
+      }
+    },
     "检测到的其他设备": {
       "extractionState": "manual",
       "localizations": {
@@ -16641,6 +16937,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Model (Optional)"
+          }
+        }
+      }
+    },
+    "欢迎使用 Tokenfield": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to Tokenfield"
           }
         }
       }
@@ -17885,6 +18192,17 @@
         }
       }
     },
+    "测试连接": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test Connection"
+          }
+        }
+      }
+    },
     "海外": {
       "extractionState": "manual",
       "localizations": {
@@ -18591,6 +18909,23 @@
         }
       }
     },
+    "疑似吃灰": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Underused"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "疑似吃灰"
+          }
+        }
+      }
+    },
     "疑似吃灰 %lld 项 · 年可省": {
       "extractionState": "manual",
       "localizations": {
@@ -18648,6 +18983,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Starts the Menu Bar Capsule quietly in the background when you log in to macOS"
+          }
+        }
+      }
+    },
+    "监测的本地 Agent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitored Local Agents"
           }
         }
       }
@@ -19193,6 +19539,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Round %@ Is Not in Recent Records"
+          }
+        }
+      }
+    },
+    "第 %lld 步，共 %lld 步": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step %lld of %lld"
           }
         }
       }
@@ -19755,6 +20112,17 @@
         }
       }
     },
+    "精准统计跨工具 Token 消耗、等价 API 价值与重置倒计时。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Measure cross-tool token volume, estimated API value, and reset countdowns accurately."
+          }
+        }
+      }
+    },
     "系统实时活动": {
       "extractionState": "manual",
       "localizations": {
@@ -19806,6 +20174,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Live Activities disabled—enable in System Settings"
+          }
+        }
+      }
+    },
+    "系统活动": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统活动"
           }
         }
       }
@@ -20076,6 +20461,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unified Reset Timeline"
+          }
+        }
+      }
+    },
+    "继续": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
           }
         }
       }
@@ -21406,6 +21802,17 @@
         }
       }
     },
+    "语言与默认币种": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language & Currency"
+          }
+        }
+      }
+    },
     "说明": {
       "extractionState": "manual",
       "localizations": {
@@ -21699,6 +22106,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uses native macOS 27.3 ActivityKit Live Activities (available when Bartender isn't hiding system items)."
+          }
+        }
+      }
+    },
+    "调用 macOS 系统原生 ActivityKit 实时活动（未启用 Bartender 时可用）。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses native macOS ActivityKit Live Activities (available when Bartender is disabled)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调用 macOS 系统原生 ActivityKit 实时活动（未启用 Bartender 时可用）。"
           }
         }
       }
@@ -22877,6 +23301,23 @@
         }
       }
     },
+    "适中": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moderate"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "适中"
+          }
+        }
+      }
+    },
     "适用于 5–30 人研发团队或独立工作室：可直接一键引入你本机的 AI 订阅与 API 账单、批量导入 Excel/飞书 CSV 席位表，或先载入 6 席位示例体验。": {
       "extractionState": "manual",
       "localizations": {
@@ -23044,6 +23485,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Choose the AI tools you use and verify their actual costs."
+          }
+        }
+      }
+    },
+    "选择你的工作空间与监测工具": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Your Workspace & Local Agents"
           }
         }
       }
@@ -23319,6 +23771,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reopen Workspace Mode Setup"
+          }
+        }
+      }
+    },
+    "重开新手引导": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen Onboarding"
           }
         }
       }
@@ -24596,6 +25059,17 @@
         }
       }
     },
+    "默认显示币种": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Currency"
+          }
+        }
+      }
+    },
     "默认核心": {
       "extractionState": "manual",
       "localizations": {
@@ -24625,282 +25099,6 @@
           "stringUnit": {
             "state": "translated",
             "value": " (%lld active)"
-          }
-        }
-      }
-    },
-    "测试连接": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Test Connection"
-          }
-        }
-      }
-    },
-    "检测中…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Testing…"
-          }
-        }
-      }
-    },
-    "复制高清分享图": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy Share PNG"
-          }
-        }
-      }
-    },
-    "保存 PNG…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save PNG…"
-          }
-        }
-      }
-    },
-    "免配置 Git 也能一键导出 @2x 高清分享图": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Export @2x Retina PNG cards even without Git configured"
-          }
-        }
-      }
-    },
-    "常驻胶囊": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Capsule"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "常驻胶囊"
-          }
-        }
-      }
-    },
-    "任务胶囊": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On Task"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任务胶囊"
-          }
-        }
-      }
-    },
-    "系统活动": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "System"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "系统活动"
-          }
-        }
-      }
-    },
-    "团队": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Team"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "团队"
-          }
-        }
-      }
-    },
-    "调用 macOS 系统原生 ActivityKit 实时活动（未启用 Bartender 时可用）。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uses native macOS ActivityKit Live Activities (available when Bartender is disabled)."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "调用 macOS 系统原生 ActivityKit 实时活动（未启用 Bartender 时可用）。"
-          }
-        }
-      }
-    },
-    "导出不含聊天正文与账号详情的复盘摘要卡片，可直接保存到相册或分享。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Export a recap summary card without chat text or account details, ready to save or share."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导出不含聊天正文与账号详情的复盘摘要卡片，可直接保存到相册或分享。"
-          }
-        }
-      }
-    },
-    "适中": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Moderate"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "适中"
-          }
-        }
-      }
-    },
-    "偏紧": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Low"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "偏紧"
-          }
-        }
-      }
-    },
-    "已耗尽": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Depleted"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已耗尽"
-          }
-        }
-      }
-    },
-    "未追踪": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Untracked"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未追踪"
-          }
-        }
-      }
-    },
-    "停用": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Off"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "停用"
-          }
-        }
-      }
-    },
-    "未启用 · 可随时开启随系统静默启动": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disabled · Enable anytime for silent login startup"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未启用 · 可随时开启随系统静默启动"
-          }
-        }
-      }
-    },
-    "疑似吃灰": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Underused"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "疑似吃灰"
           }
         }
       }

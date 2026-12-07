@@ -52,7 +52,7 @@ struct SettingsView: View {
         .onAppear { editing.receive(store.settings) }
         .onChange(of: store.settings) { _, value in editing.receive(value) }
         .onChange(of: appLanguage) { _, next in
-            let targetCurrency: Currency = AppLocalization.isEnglish(preference: next) ? .usd : .cny
+            let targetCurrency = SystemLocaleDefaults.defaultCurrency(forLanguagePreference: next)
             if store.settings.displayCurrency != targetCurrency {
                 _ = store.setDisplayCurrency(targetCurrency)
                 editing.receive(store.settings)
@@ -150,6 +150,39 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings.language")
             }
 
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("默认显示币种")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        Task { await exchangeRates.refreshMultiCurrencyIfNeeded(force: true, apply: store.applyExchangeRates) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .disabled(exchangeRates.isRefreshing)
+                    .help("更新人民币 / 美元 / 日元参考汇率")
+                }
+                CohesiveSegmentedBar(
+                    items: Currency.allCases.map { .init($0, title: $0.shortLabel) },
+                    selection: Binding(
+                        get: { store.settings.displayCurrency },
+                        set: { currency in
+                            _ = store.setDisplayCurrency(currency)
+                            editing.receive(store.settings)
+                        }
+                    )
+                )
+                .accessibilityIdentifier("settings.display-currency")
+                Text("1 USD ≈ ¥\(store.settings.usdRate.formatted(.number.precision(.fractionLength(2)))) · 100 JPY ≈ ¥\((store.settings.jpyRate * 100).formatted(.number.precision(.fractionLength(2))))")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("主题强调色")
@@ -231,7 +264,7 @@ struct SettingsView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("重开模式向导") {
+                    Button("重开新手引导") {
                         onOpenModeWizard()
                     }
                     .buttonStyle(.plain)
@@ -259,40 +292,6 @@ struct SettingsView: View {
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .accessibilityIdentifier("settings.billing-planning.enabled")
-                }
-            }
-
-            if billingPlanningEnabled {
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("统一显示币种").font(.subheadline.weight(.medium))
-                        Spacer()
-                        Button {
-                            Task { await exchangeRates.refreshMultiCurrencyIfNeeded(force: true, apply: store.applyExchangeRates) }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .disabled(exchangeRates.isRefreshing)
-                        .help("更新人民币 / 美元 / 日元参考汇率")
-                    }
-                    CohesiveSegmentedBar(
-                        items: Currency.allCases.map { .init($0, title: $0.shortLabel) },
-                        selection: Binding(
-                            get: { store.settings.displayCurrency },
-                            set: { currency in
-                                _ = store.setDisplayCurrency(currency)
-                                editing.receive(store.settings)
-                            }
-                        )
-                    )
-                    .accessibilityIdentifier("settings.display-currency")
-                    Text("1 USD ≈ ¥\(store.settings.usdRate.formatted(.number.precision(.fractionLength(2)))) · 100 JPY ≈ ¥\((store.settings.jpyRate * 100).formatted(.number.precision(.fractionLength(2))))")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
                 }
             }
 

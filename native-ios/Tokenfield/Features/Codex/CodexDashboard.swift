@@ -478,20 +478,50 @@ struct CodexDashboard: View {
             return acc.resetKind == .monthly ? Schedule.nextReset(acc, now: now) : nil
         }
 
+        let todayTokens = max(
+            bridge?.todayUsage?.effectiveTotalTokens ?? 0,
+            antigravity.snapshot?.dailyTokenUsage.first(where: { $0.date == DateCodec.day(now) })?.effectiveTotalTokens ?? 0
+        )
+        let todayRequests = bridge?.todayUsage?.requests
+            ?? antigravity.snapshot?.dailyTokenUsage.first(where: { $0.date == DateCodec.day(now) })?.requests
+            ?? 0
+        let sevenDayCutoff = Calendar.current.date(byAdding: .day, value: -6, to: Calendar.current.startOfDay(for: now)) ?? now
+        let sevenDayCutoffKey = DateCodec.day(sevenDayCutoff)
+        let native7dTokens = (antigravity.snapshot?.dailyTokenUsage ?? [])
+            .filter { $0.date >= sevenDayCutoffKey }
+            .reduce(Int64(0)) { $0 + $1.effectiveTotalTokens }
+        let native7dRequests = (antigravity.snapshot?.dailyTokenUsage ?? [])
+            .filter { $0.date >= sevenDayCutoffKey }
+            .reduce(0) { $0 + $1.requests }
+        let weekTokens = max(bridge?.window7dUsage?.effectiveTotalTokens ?? 0, native7dTokens)
+        let weekRequests = max(bridge?.window7dUsage?.requests ?? 0, native7dRequests)
+
         let topProgress: Double?
         let topTint: Color
         let topValue: String
         let topReset: String?
         let topColor: Color
-        if let bridgeFive = bridge?.fiveHour {
-            let current = bridgeFive.isCurrent(at: now)
+        if let bridgeFive = bridge?.fiveHour, bridgeFive.isCurrent(at: now) {
             let rem = bridgeFive.remainingPercent
-            let warn = current && rem <= 20
-            topProgress = current ? rem / 100 : nil
+            let warn = rem <= 20
+            topProgress = rem / 100
             topTint = warn ? .orange : BrandPalette.accent
-            topValue = current ? WorkspaceUsageLabel.percent(rem) : AppLocalization.localize("上次 \(WorkspaceUsageLabel.percent(rem))")
-            topReset = current ? bridgeFive.resetsAt.map { compactResetStamp($0, now: now) } : nil
-            topColor = warn ? .orange : (current ? .primary : .secondary)
+            topValue = WorkspaceUsageLabel.percent(rem)
+            topReset = bridgeFive.resetsAt.map { compactResetStamp($0, now: now) }
+            topColor = warn ? .orange : .primary
+        } else if todayTokens > 0 {
+            topProgress = nil
+            topTint = BrandPalette.accent
+            topValue = AntigravityQuotaBridgeSnapshot.formatTokens(todayTokens)
+            topReset = todayRequests > 0 ? "今日 \(todayRequests) 次" : "今日"
+            topColor = .primary
+        } else if let bridgeFive = bridge?.fiveHour {
+            let rem = bridgeFive.remainingPercent
+            topProgress = nil
+            topTint = BrandPalette.accent
+            topValue = AppLocalization.localize("上次 \(WorkspaceUsageLabel.percent(rem))")
+            topReset = nil
+            topColor = .secondary
         } else if let fiveReset, let fiveHourAccount {
             let period = max((fiveHourAccount.resetHours ?? 5) * 3600, 60)
             let left = max(0, fiveReset.timeIntervalSince(now))
@@ -499,12 +529,6 @@ struct CodexDashboard: View {
             topTint = BrandPalette.accent
             topValue = compactCountdown(fiveReset, now: now)
             topReset = compactResetStamp(fiveReset, now: now)
-            topColor = .primary
-        } else if let today = bridge?.todayUsage, today.totalTokens > 0 {
-            topProgress = nil
-            topTint = BrandPalette.accent
-            topValue = AntigravityQuotaBridgeSnapshot.formatTokens(today.totalTokens)
-            topReset = "今日 \(today.requests) 次"
             topColor = .primary
         } else {
             topProgress = nil
@@ -519,15 +543,27 @@ struct CodexDashboard: View {
         let bottomValue: String
         let bottomReset: String?
         let bottomColor: Color
-        if let bridgeWeek = bridge?.weekly {
-            let current = bridgeWeek.isCurrent(at: now)
+        if let bridgeWeek = bridge?.weekly, bridgeWeek.isCurrent(at: now) {
             let rem = bridgeWeek.remainingPercent
-            let warn = current && rem <= 20
-            bottomProgress = current ? rem / 100 : nil
+            let warn = rem <= 20
+            bottomProgress = rem / 100
             bottomTint = warn ? .orange : BrandPalette.accent
-            bottomValue = current ? WorkspaceUsageLabel.percent(rem) : AppLocalization.localize("上次 \(WorkspaceUsageLabel.percent(rem))")
-            bottomReset = current ? bridgeWeek.resetsAt.map { compactResetStamp($0, now: now) } : nil
-            bottomColor = warn ? .orange : (current ? .primary : .secondary)
+            bottomValue = WorkspaceUsageLabel.percent(rem)
+            bottomReset = bridgeWeek.resetsAt.map { compactResetStamp($0, now: now) }
+            bottomColor = warn ? .orange : .primary
+        } else if weekTokens > 0 {
+            bottomProgress = nil
+            bottomTint = BrandPalette.accent
+            bottomValue = AntigravityQuotaBridgeSnapshot.formatTokens(weekTokens)
+            bottomReset = weekRequests > 0 ? "7天 \(weekRequests) 次" : "近 7 天"
+            bottomColor = .primary
+        } else if let bridgeWeek = bridge?.weekly {
+            let rem = bridgeWeek.remainingPercent
+            bottomProgress = nil
+            bottomTint = BrandPalette.accent
+            bottomValue = AppLocalization.localize("上次 \(WorkspaceUsageLabel.percent(rem))")
+            bottomReset = nil
+            bottomColor = .secondary
         } else if let weekReset, let weeklyAccount {
             let isWeekly = (weeklyAccount.weeklyResetAnchor != nil) || (weeklyAccount.resetKind == .weekly)
             let period: TimeInterval = isWeekly ? (7 * 86400) : (30 * 86400)
@@ -536,12 +572,6 @@ struct CodexDashboard: View {
             bottomTint = BrandPalette.accent
             bottomValue = compactCountdown(weekReset, now: now)
             bottomReset = compactResetStamp(weekReset, now: now)
-            bottomColor = .primary
-        } else if let weekUsage = bridge?.window7dUsage, weekUsage.totalTokens > 0 {
-            bottomProgress = nil
-            bottomTint = BrandPalette.accent
-            bottomValue = AntigravityQuotaBridgeSnapshot.formatTokens(weekUsage.totalTokens)
-            bottomReset = "7天 \(weekUsage.requests) 次"
             bottomColor = .primary
         } else if fiveReset != nil {
             bottomProgress = nil
@@ -560,16 +590,21 @@ struct CodexDashboard: View {
         let helpText: String
         if let bridge, bridge.hasAnyUsage {
             var parts = ["Antigravity 插件直连实时额度"]
-            if let five = bridge.fiveHour {
+            if let five = bridge.fiveHour, five.isCurrent(at: now) {
                 parts.append("5h 已耗 \(Int(five.usedPercent.rounded()))%（剩 \(Int(five.remainingPercent.rounded()))%）")
             }
-            if let week = bridge.weekly {
+            if let week = bridge.weekly, week.isCurrent(at: now) {
                 parts.append("7d 已耗 \(Int(week.usedPercent.rounded()))%（剩 \(Int(week.remainingPercent.rounded()))%）")
             }
-            if let today = bridge.todayUsage, today.totalTokens > 0 {
-                parts.append("今日 \(AntigravityQuotaBridgeSnapshot.formatTokens(today.totalTokens)) tok")
+            if todayTokens > 0 {
+                parts.append("今日 \(AntigravityQuotaBridgeSnapshot.formatTokens(todayTokens)) tok")
+            }
+            if weekTokens > 0 {
+                parts.append("近 7 天 \(AntigravityQuotaBridgeSnapshot.formatTokens(weekTokens)) tok")
             }
             helpText = parts.joined(separator: " · ")
+        } else if todayTokens > 0 || weekTokens > 0 {
+            helpText = "Antigravity 本地日志统计 · 今日 \(AntigravityQuotaBridgeSnapshot.formatTokens(todayTokens)) tok · 近 7 天 \(AntigravityQuotaBridgeSnapshot.formatTokens(weekTokens)) tok"
         } else {
             helpText = "上方短弧为 Antigravity 5h 重置窗口，下方长弧为 7d 窗口；点此用 AI 提示词导入重置与费用（右键可手动编辑）"
         }

@@ -190,8 +190,35 @@ final class AntigravityTelemetryTests: XCTestCase {
         XCTAssertEqual(bridge.fiveHour?.isCurrent(at: now), true)
         XCTAssertEqual(bridge.weekly?.remainingPercent, 82.19)
         XCTAssertEqual(bridge.currentSession?.totalTokens, 254000)
+        XCTAssertEqual(bridge.currentSession?.effectiveTotalTokens, 2_854_000)
         XCTAssertEqual(bridge.todayUsage?.requests, 140)
+        XCTAssertEqual(bridge.todayUsage?.effectiveTotalTokens, 36_660_000)
         XCTAssertEqual(AntigravityQuotaBridgeSnapshot.formatTokens(4_660_000), "4.7M")
+    }
+
+    func testScansAllHistoricalTranscriptsForDailyTokensIncludingCacheReads() async throws {
+        let cal = DateCodec.gregorianCalendar(.current)
+        let day1 = cal.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 12, minute: 0))!
+        let day2 = cal.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 15, minute: 30))!
+
+        let conv1 = tempDir.appendingPathComponent("brain/conv-old/.system_generated/logs", isDirectory: true)
+        let conv2 = tempDir.appendingPathComponent("brain/conv-new/.system_generated/logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: conv1, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: conv2, withIntermediateDirectories: true)
+
+        let line1 = #"{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","model":"gemini-4-neon-high","input_tokens":10000,"cache_read_tokens":90000,"output_tokens":5000,"created_at":"\#(day1.ISO8601Format())"}"# + "\n"
+        let line2 = #"{"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","model":"gemini-4-neon-high","input_tokens":20000,"cache_read_tokens":180000,"output_tokens":10000,"created_at":"\#(day2.ISO8601Format())"}"# + "\n"
+        try line1.write(to: conv1.appendingPathComponent("transcript.jsonl"), atomically: true, encoding: .utf8)
+        try line2.write(to: conv2.appendingPathComponent("transcript.jsonl"), atomically: true, encoding: .utf8)
+
+        let reader = AntigravityLogReader(rootURL: tempDir)
+        let snap = try await reader.refresh(now: day2)
+        XCTAssertEqual(snap.dailyTokenUsage.count, 2)
+        XCTAssertEqual(snap.dailyTokenUsage[0].date, "2026-12-01")
+        XCTAssertEqual(snap.dailyTokenUsage[0].effectiveTotalTokens, 105_000)
+        XCTAssertEqual(snap.dailyTokenUsage[1].date, "2026-12-06")
+        XCTAssertEqual(snap.dailyTokenUsage[1].effectiveTotalTokens, 210_000)
+        XCTAssertEqual(snap.dailyTokenUsage[1].cacheReadTokens, 180_000)
     }
 
     private func isoSpace(_ date: Date) -> String {

@@ -187,9 +187,9 @@ final class CodexStatusBarController: NSObject, NSMenuDelegate {
                 let prefix = current ? "周限额已耗" : "周限额上次已耗"
                 addInfo("\(prefix) \(Self.percent(week.usedPercent))（剩 \(Self.percent(week.remainingPercent))）\(resetNote)", to: menu)
             }
-            if let today = agyQuota.todayUsage, today.totalTokens > 0 {
-                let sessionText = agyQuota.currentSession.map { "本轮 \(AntigravityQuotaBridgeSnapshot.formatTokens($0.totalTokens)) · " } ?? ""
-                addInfo("\(sessionText)今日 \(AntigravityQuotaBridgeSnapshot.formatTokens(today.totalTokens)) tok（\(today.requests) 次）", to: menu)
+            if let today = agyQuota.todayUsage, today.effectiveTotalTokens > 0 {
+                let sessionText = agyQuota.currentSession.map { "本轮 \(AntigravityQuotaBridgeSnapshot.formatTokens($0.effectiveTotalTokens)) · " } ?? ""
+                addInfo("\(sessionText)今日 \(AntigravityQuotaBridgeSnapshot.formatTokens(today.effectiveTotalTokens)) tok（\(today.requests) 次）", to: menu)
             }
         }
         if fields.contains(.task) {

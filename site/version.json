@@ -1,12 +1,12 @@
 {
-  "version": "1.0.0",
-  "build": 6,
-  "releasedAt": "2026-12-06",
-  "downloadURL": "https://github.com/Lysandrazyq/tokenfield/releases/latest/download/Tokenfield-1.0.0-macOS-arm64.dmg",
-  "sha256": "7d885e0dbfed872122f87601ca3a081c6e8c40e6ad4f01e554748b07c5e80671",
+  "version": "1.0.1",
+  "build": 7,
+  "releasedAt": "2026-12-07",
+  "downloadURL": "https://github.com/Lysandrazyq/tokenfield/releases/latest/download/Tokenfield-1.0.1-macOS-arm64.dmg",
+  "sha256": "a1926e87a5c0498136531bb9b40268b1c4708952239bfd8a5fd97c779a280cb9",
   "notes": [
-    "Tokenfield v1.0.0 首个开源正式版：支持 Claude Code / Codex / Gemini CLI / Cursor / Antigravity 五源菜单栏实时胶囊与 5h/7d 双弧额度环",
-    "纯本地生成 500×312 等高明暗 GitHub 主页双卡片，支持自定义展示 Agent / 7–180 天 / 4 套配色 / 柱状图与热力格 / 连续活跃 Streak、一键导出 @2x 高清 PNG 与只读 Git 连通测试",
-    "全端原生苹果风中/英双语界面，纯本地只读、零对话上传、不接触任何 Git 凭据"
+    "新增首次启动三步新手引导：确认语言与默认币种、勾选监测的本地 Agent 与工作空间模块，支持一键开启分步交互引导",
+    "启动自动读取系统语言与默认币种（支持 CNY / USD / JPY），无匹配时自动降级为简体中文 + 人民币或英文 + 美元",
+    "修复 Antigravity Token 统计漏算缓存读取与仅统计单日导致占比偏低（1%）的问题，全量增量汇总历史每日 Token 并同步更新插件至 v1.1.0"
   ]
 }

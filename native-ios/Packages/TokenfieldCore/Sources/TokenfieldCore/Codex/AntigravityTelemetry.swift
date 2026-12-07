@@ -123,6 +123,49 @@ public struct AntigravityTokenUsageBucket: Codable, Equatable, Sendable {
         self.requests = requests
         self.lastActivityAt = lastActivityAt
     }
+
+    /// Unified total token volume including cached input reads, matching Codex `total_tokens` accounting.
+    public var effectiveTotalTokens: Int64 {
+        let sum = Int64(max(0, inputTokens)) + Int64(max(0, cacheReadTokens)) + Int64(max(0, outputTokens))
+        return max(Int64(max(0, totalTokens)), sum)
+    }
+}
+
+public struct AntigravityDailyTokenUsage: Codable, Equatable, Sendable {
+    public let date: String
+    public let model: String?
+    public let inputTokens: Int64
+    public let outputTokens: Int64
+    public let cacheReadTokens: Int64
+    public let totalTokens: Int64
+    public let requests: Int
+    public let lastActivityAt: Date?
+
+    public init(
+        date: String,
+        model: String? = nil,
+        inputTokens: Int64,
+        outputTokens: Int64,
+        cacheReadTokens: Int64 = 0,
+        totalTokens: Int64,
+        requests: Int,
+        lastActivityAt: Date? = nil
+    ) {
+        self.date = date
+        self.model = model
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.cacheReadTokens = cacheReadTokens
+        self.totalTokens = totalTokens
+        self.requests = requests
+        self.lastActivityAt = lastActivityAt
+    }
+
+    /// Unified total token volume including cached input reads, matching Codex `total_tokens` accounting.
+    public var effectiveTotalTokens: Int64 {
+        let sum = max(0, inputTokens) + max(0, cacheReadTokens) + max(0, outputTokens)
+        return max(max(0, totalTokens), sum)
+    }
 }
 
 public struct AntigravityQuotaBridgeSnapshot: Codable, Equatable, Sendable {
@@ -139,6 +182,7 @@ public struct AntigravityQuotaBridgeSnapshot: Codable, Equatable, Sendable {
     public let window5hUsage: AntigravityTokenUsageBucket?
     public let todayUsage: AntigravityTokenUsageBucket?
     public let window7dUsage: AntigravityTokenUsageBucket?
+    public let dailyUsage: [AntigravityDailyTokenUsage]?
 
     public init(
         schemaVersion: Int = 1,
@@ -153,7 +197,8 @@ public struct AntigravityQuotaBridgeSnapshot: Codable, Equatable, Sendable {
         currentSession: AntigravityTokenUsageBucket? = nil,
         window5hUsage: AntigravityTokenUsageBucket? = nil,
         todayUsage: AntigravityTokenUsageBucket? = nil,
-        window7dUsage: AntigravityTokenUsageBucket? = nil
+        window7dUsage: AntigravityTokenUsageBucket? = nil,
+        dailyUsage: [AntigravityDailyTokenUsage]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.pluginVersion = pluginVersion
@@ -168,6 +213,7 @@ public struct AntigravityQuotaBridgeSnapshot: Codable, Equatable, Sendable {
         self.window5hUsage = window5hUsage
         self.todayUsage = todayUsage
         self.window7dUsage = window7dUsage
+        self.dailyUsage = dailyUsage
     }
 
     public var hasQuotaPercentages: Bool {
@@ -176,13 +222,21 @@ public struct AntigravityQuotaBridgeSnapshot: Codable, Equatable, Sendable {
 
     public var hasAnyUsage: Bool {
         hasQuotaPercentages
-            || (currentSession?.totalTokens ?? 0) > 0
-            || (window5hUsage?.totalTokens ?? 0) > 0
-            || (todayUsage?.totalTokens ?? 0) > 0
+            || (currentSession?.effectiveTotalTokens ?? 0) > 0
+            || (window5hUsage?.effectiveTotalTokens ?? 0) > 0
+            || (todayUsage?.effectiveTotalTokens ?? 0) > 0
+            || (dailyUsage?.contains(where: { $0.effectiveTotalTokens > 0 }) ?? false)
     }
 
     public static func formatTokens(_ count: Int) -> String {
+        formatTokens(Int64(count))
+    }
+
+    public static func formatTokens(_ count: Int64) -> String {
         let value = max(0, count)
+        if value >= 1_000_000_000 {
+            return String(format: "%.2fB", Double(value) / 1_000_000_000)
+        }
         if value >= 1_000_000 {
             return String(format: "%.1fM", Double(value) / 1_000_000)
         }
@@ -198,17 +252,20 @@ public struct AntigravityMonitorSnapshot: Equatable, Sendable {
     public let scannedAt: Date
     public let warnings: Int
     public let quotaBridge: AntigravityQuotaBridgeSnapshot?
+    public let dailyTokenUsage: [AntigravityDailyTokenUsage]
 
     public init(
         sessions: [AntigravitySessionSnapshot],
         scannedAt: Date,
         warnings: Int,
-        quotaBridge: AntigravityQuotaBridgeSnapshot? = nil
+        quotaBridge: AntigravityQuotaBridgeSnapshot? = nil,
+        dailyTokenUsage: [AntigravityDailyTokenUsage] = []
     ) {
         self.sessions = sessions
         self.scannedAt = scannedAt
         self.warnings = warnings
         self.quotaBridge = quotaBridge
+        self.dailyTokenUsage = dailyTokenUsage
     }
 }
 
@@ -263,14 +320,31 @@ public actor AntigravityLogReader: AgentTelemetryProvider {
         let snapshot: AntigravityQuotaBridgeSnapshot
     }
 
+    private struct DailyTokenAccum {
+        var inputTokens: Int64 = 0
+        var outputTokens: Int64 = 0
+        var cacheReadTokens: Int64 = 0
+        var requests: Int = 0
+        var lastActivityAt: Date?
+        var model: String?
+    }
+
+    private struct TokenUsageCacheEntry {
+        let size: UInt64
+        let modified: Date?
+        let perDay: [String: DailyTokenAccum]
+    }
+
     private let root: URL
     private let maxDBSize: UInt64 = 32 * 1024 * 1024
     private let maxBridgeSize: UInt64 = 2 * 1024 * 1024
+    private let maxTranscriptTokenScanBytes: UInt64 = 64 * 1024 * 1024
     private let tailBytes: UInt64 = 131_072
     private let maxLineBytes = 262_144
     private var cachedDBFingerprint: DBFingerprint?
     private var cachedDBRows: [DBRow] = []
     private var transcriptCache: [String: TranscriptCacheEntry] = [:]
+    private var tokenUsageCache: [String: TokenUsageCacheEntry] = [:]
     private var bridgeCache: BridgeCacheEntry?
 
     public init(rootURL: URL) {
@@ -468,8 +542,152 @@ public actor AntigravityLogReader: AgentTelemetryProvider {
             .appendingPathComponent("tokenfield-quota", isDirectory: true)
             .appendingPathComponent("quota-bridge.json")
         let quotaBridge = readQuotaBridgeCached(at: bridgeFile)
+        let dailyTokenUsage = try scanAllTranscriptDailyTokens(brainIDs: brainIDs)
 
-        return AntigravityMonitorSnapshot(sessions: sessions, scannedAt: now, warnings: warnings, quotaBridge: quotaBridge)
+        return AntigravityMonitorSnapshot(
+            sessions: sessions,
+            scannedAt: now,
+            warnings: warnings,
+            quotaBridge: quotaBridge,
+            dailyTokenUsage: dailyTokenUsage
+        )
+    }
+
+    private func scanAllTranscriptDailyTokens(
+        brainIDs: [(id: String, url: URL, modified: Date)]
+    ) throws -> [AntigravityDailyTokenUsage] {
+        let manager = FileManager.default
+        let cal = DateCodec.gregorianCalendar(.current)
+        var combined: [String: DailyTokenAccum] = [:]
+        var activeKeys: Set<String> = []
+
+        for item in brainIDs {
+            try Task.checkCancellation()
+            activeKeys.insert(item.id)
+            guard let attrs = try? manager.attributesOfItem(atPath: item.url.path),
+                  let size = (attrs[.size] as? NSNumber)?.uint64Value,
+                  size > 0, size <= maxTranscriptTokenScanBytes else {
+                continue
+            }
+            let mod = attrs[.modificationDate] as? Date
+            let perDay: [String: DailyTokenAccum]
+            if let cached = tokenUsageCache[item.id], cached.size == size, cached.modified == mod {
+                perDay = cached.perDay
+            } else {
+                let parsed = parseTranscriptDailyTokens(at: item.url, fallbackDate: mod ?? item.modified, calendar: cal)
+                tokenUsageCache[item.id] = TokenUsageCacheEntry(size: size, modified: mod, perDay: parsed)
+                perDay = parsed
+            }
+            for (day, bucket) in perDay {
+                var acc = combined[day] ?? DailyTokenAccum()
+                acc.inputTokens += bucket.inputTokens
+                acc.outputTokens += bucket.outputTokens
+                acc.cacheReadTokens += bucket.cacheReadTokens
+                acc.requests += bucket.requests
+                if let ts = bucket.lastActivityAt,
+                   acc.lastActivityAt == nil || ts >= acc.lastActivityAt! {
+                    acc.lastActivityAt = ts
+                    if let m = bucket.model, !m.isEmpty { acc.model = m }
+                } else if acc.model == nil, let m = bucket.model, !m.isEmpty {
+                    acc.model = m
+                }
+                combined[day] = acc
+            }
+        }
+        tokenUsageCache = tokenUsageCache.filter { activeKeys.contains($0.key) }
+
+        return combined.map { day, acc in
+            let total = acc.inputTokens + acc.cacheReadTokens + acc.outputTokens
+            return AntigravityDailyTokenUsage(
+                date: day,
+                model: acc.model,
+                inputTokens: acc.inputTokens,
+                outputTokens: acc.outputTokens,
+                cacheReadTokens: acc.cacheReadTokens,
+                totalTokens: total,
+                requests: acc.requests,
+                lastActivityAt: acc.lastActivityAt
+            )
+        }
+        .filter { $0.effectiveTotalTokens > 0 }
+        .sorted { $0.date < $1.date }
+    }
+
+    private func parseTranscriptDailyTokens(
+        at url: URL,
+        fallbackDate: Date,
+        calendar: Calendar
+    ) -> [String: DailyTokenAccum] {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return [:] }
+        defer { try? handle.close() }
+
+        let plannerMarker = Data("PLANNER_RESPONSE".utf8)
+        let tokensMarker = Data("_tokens".utf8)
+        var perDay: [String: DailyTokenAccum] = [:]
+        var buffer = Data()
+        let chunkSize = 262_144
+
+        func processLine(_ segment: Data) {
+            guard !segment.isEmpty,
+                  segment.range(of: plannerMarker) != nil,
+                  segment.range(of: tokensMarker) != nil,
+                  let obj = try? JSONSerialization.jsonObject(with: segment) as? [String: Any],
+                  (obj["type"] as? String) == "PLANNER_RESPONSE" else {
+                return
+            }
+            let input = Self.nonNegativeInt64(obj["input_tokens"])
+            let output = Self.nonNegativeInt64(obj["output_tokens"])
+            let cacheRead = Self.nonNegativeInt64(obj["cache_read_tokens"])
+            guard input > 0 || output > 0 || cacheRead > 0 else { return }
+
+            let stamp = (obj["created_at"] as? String).flatMap(Self.parseTimestamp) ?? fallbackDate
+            let day = DateCodec.day(stamp, calendar: calendar)
+            let model = (obj["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            var acc = perDay[day] ?? DailyTokenAccum()
+            acc.inputTokens += input
+            acc.outputTokens += output
+            acc.cacheReadTokens += cacheRead
+            acc.requests += 1
+            if acc.lastActivityAt == nil || stamp >= acc.lastActivityAt! {
+                acc.lastActivityAt = stamp
+                if let model, !model.isEmpty { acc.model = model }
+            }
+            perDay[day] = acc
+        }
+
+        while true {
+            let chunk = (try? handle.read(upToCount: chunkSize)) ?? Data()
+            if chunk.isEmpty { break }
+            buffer.append(chunk)
+            var searchStart = buffer.startIndex
+            while let newlineIdx = buffer[searchStart...].firstIndex(of: 10) {
+                let lineData = Data(buffer[searchStart..<newlineIdx])
+                processLine(lineData)
+                searchStart = buffer.index(after: newlineIdx)
+            }
+            if searchStart > buffer.startIndex {
+                buffer.removeSubrange(buffer.startIndex..<searchStart)
+            }
+            if buffer.count > 8 * 1024 * 1024 {
+                // Guard against pathological single-line blobs without newlines
+                buffer.removeAll(keepingCapacity: false)
+            }
+        }
+        if !buffer.isEmpty {
+            processLine(buffer)
+        }
+        return perDay
+    }
+
+    private static func nonNegativeInt64(_ raw: Any?) -> Int64 {
+        if let v = raw as? Int64 { return max(0, v) }
+        if let v = raw as? Int { return max(0, Int64(v)) }
+        if let v = raw as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID() {
+            let d = v.doubleValue
+            if d.isFinite && d > 0 && d < Double(Int64.max) { return Int64(d.rounded()) }
+        }
+        return 0
     }
 
     private func readQuotaBridgeCached(at url: URL) -> AntigravityQuotaBridgeSnapshot? {

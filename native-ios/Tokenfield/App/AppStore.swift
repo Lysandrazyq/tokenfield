@@ -40,9 +40,11 @@ final class AppStore {
             document = state.document; restorationReceipt = state.restoration
             backup = try document.materialized()
             let langPref = defaults.string(forKey: "appLanguage") ?? "system"
-            let isEnglishLaunch = langPref == "en" || (langPref == "system" && (Locale.preferredLanguages.first?.lowercased().hasPrefix("en") == true))
-            if isFreshInstall && isEnglishLaunch && backup.settings.displayCurrency == .cny {
-                _ = setDisplayCurrency(.usd)
+            if isFreshInstall {
+                let defaultCurrency = SystemLocaleDefaults.defaultCurrency(forLanguagePreference: langPref)
+                if backup.settings.displayCurrency != defaultCurrency {
+                    _ = setDisplayCurrency(defaultCurrency)
+                }
             }
         } catch {
             readFailed = true

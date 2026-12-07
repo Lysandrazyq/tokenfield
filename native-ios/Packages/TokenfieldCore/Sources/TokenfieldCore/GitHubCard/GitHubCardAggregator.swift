@@ -78,7 +78,8 @@ public enum GitHubCardLedger {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// Replaces any existing line with a matching `date` while keeping all older dates intact.
+    /// Upserts daily updates while preserving non-zero per-source history from older dates
+    /// so backfilling one source (e.g., Antigravity) never erases another source (e.g., Codex).
     public static func upsert(
         existing: [GitHubCardDailyRecord],
         updates: [GitHubCardDailyRecord]
@@ -88,7 +89,49 @@ public enum GitHubCardLedger {
             byDate[rec.date] = rec
         }
         for rec in updates where isValidDayString(rec.date) {
-            byDate[rec.date] = rec
+            if let prev = byDate[rec.date] {
+                let mergedClaude = max(prev.claudeCode, rec.claudeCode)
+                let mergedCodex = max(prev.codex, rec.codex)
+                let mergedGemini = max(prev.geminiCLI, rec.geminiCLI)
+                let mergedCursor = max(prev.cursor, rec.cursor)
+                let mergedAgy = max(prev.antigravity, rec.antigravity)
+
+                // Reconcile estimated USD cost: when both records carry disjoint newly-added sources, sum;
+                // otherwise take the higher refreshed estimate so repeated publishes remain idempotent.
+                let prevCost = prev.estimatedCostUSD ?? 0
+                let nextCost = rec.estimatedCostUSD ?? 0
+                let mergedCost: Double?
+                if prevCost <= 0 && nextCost <= 0 {
+                    mergedCost = nil
+                } else {
+                    let prevHasDisjointNonZero = (prev.codex > 0 && rec.codex == 0)
+                        || (prev.claudeCode > 0 && rec.claudeCode == 0)
+                        || (prev.geminiCLI > 0 && rec.geminiCLI == 0)
+                        || (prev.cursor > 0 && rec.cursor == 0)
+                        || (prev.antigravity > 0 && rec.antigravity == 0)
+                    let nextHasDisjointNonZero = (rec.codex > 0 && prev.codex == 0)
+                        || (rec.claudeCode > 0 && prev.claudeCode == 0)
+                        || (rec.geminiCLI > 0 && prev.geminiCLI == 0)
+                        || (rec.cursor > 0 && prev.cursor == 0)
+                        || (rec.antigravity > 0 && prev.antigravity == 0)
+                    if prevHasDisjointNonZero && nextHasDisjointNonZero {
+                        mergedCost = prevCost + nextCost
+                    } else {
+                        mergedCost = max(prevCost, nextCost)
+                    }
+                }
+                byDate[rec.date] = GitHubCardDailyRecord(
+                    date: rec.date,
+                    claudeCode: mergedClaude,
+                    codex: mergedCodex,
+                    geminiCLI: mergedGemini,
+                    cursor: mergedCursor,
+                    antigravity: mergedAgy,
+                    estimatedCostUSD: mergedCost
+                )
+            } else {
+                byDate[rec.date] = rec
+            }
         }
         return byDate.values.sorted { $0.date < $1.date }
     }
@@ -239,32 +282,74 @@ public enum GitHubCardAggregator {
             liveBuckets[key] = bucket
         }
 
-        // 3. Existing Antigravity quota bridge snapshot (already parsed by AntigravityLogReader)
-        if let bridge = input.antigravitySnapshot?.quotaBridge,
-           let todayUsage = bridge.todayUsage,
-           todayUsage.totalTokens > 0 {
-            let stamp = todayUsage.lastActivityAt ?? bridge.updatedAt ?? now
-            let day = DateCodec.day(stamp, calendar: cal)
+        // 3. Antigravity daily token usage (native transcript scan + plugin bridge daily/today fallback)
+        var agyByDay: [String: AntigravityDailyTokenUsage] = [:]
+        for item in input.antigravitySnapshot?.dailyTokenUsage ?? [] where item.effectiveTotalTokens > 0 {
+            if let existing = agyByDay[item.date], existing.effectiveTotalTokens >= item.effectiveTotalTokens {
+                continue
+            }
+            agyByDay[item.date] = item
+        }
+        if let bridge = input.antigravitySnapshot?.quotaBridge {
+            for item in bridge.dailyUsage ?? [] where item.effectiveTotalTokens > 0 {
+                if let existing = agyByDay[item.date], existing.effectiveTotalTokens >= item.effectiveTotalTokens {
+                    continue
+                }
+                agyByDay[item.date] = item
+            }
+            if let todayUsage = bridge.todayUsage, todayUsage.effectiveTotalTokens > 0 {
+                let stamp = todayUsage.lastActivityAt ?? bridge.updatedAt ?? now
+                let day = DateCodec.day(stamp, calendar: cal)
+                let fallback = AntigravityDailyTokenUsage(
+                    date: day,
+                    model: todayUsage.model ?? bridge.activeModel,
+                    inputTokens: Int64(max(0, todayUsage.inputTokens)),
+                    outputTokens: Int64(max(0, todayUsage.outputTokens)),
+                    cacheReadTokens: Int64(max(0, todayUsage.cacheReadTokens)),
+                    totalTokens: todayUsage.effectiveTotalTokens,
+                    requests: todayUsage.requests,
+                    lastActivityAt: stamp
+                )
+                if let existing = agyByDay[day] {
+                    if fallback.effectiveTotalTokens > existing.effectiveTotalTokens {
+                        agyByDay[day] = fallback
+                    }
+                } else {
+                    agyByDay[day] = fallback
+                }
+            }
+        }
+
+        let todayKey = DateCodec.day(now, calendar: cal)
+        for (day, agyDay) in agyByDay {
+            let totalTokens = agyDay.effectiveTotalTokens
+            guard totalTokens > 0 else { continue }
             let key = DaySourceKey(day: day, source: .antigravity)
             var bucket = liveBuckets[key] ?? Bucket()
-            bucket.tokens += Int64(todayUsage.totalTokens)
+            bucket.tokens += totalTokens
 
-            if let bridgeCost = bridge.fiveHour?.estimatedCostUSD, bridgeCost.isFinite, bridgeCost > 0 {
-                bucket.costUSD += bridgeCost
-                bucket.hasCost = true
-            } else if let modelName = todayUsage.model ?? bridge.activeModel,
-                      let model = resolveModelByName(modelName, fallbackProvider: nil, catalog: input.catalog) {
+            let modelName = agyDay.model ?? input.antigravitySnapshot?.quotaBridge?.activeModel
+            let fallbackProvider = inferAntigravityFallbackProvider(modelName)
+            if let model = resolveModelByName(modelName, fallbackProvider: fallbackProvider, catalog: input.catalog) {
                 let usdCost = tokenCostUSD(
-                    inputTokens: Int64(todayUsage.inputTokens),
-                    cachedInputTokens: Int64(todayUsage.cacheReadTokens),
-                    outputTokens: Int64(todayUsage.outputTokens),
+                    inputTokens: agyDay.inputTokens,
+                    cachedInputTokens: agyDay.cacheReadTokens,
+                    outputTokens: agyDay.outputTokens,
                     model: model,
-                    settings: input.settings
+                    settings: input.settings,
+                    inputIncludesCached: false
                 )
                 if usdCost > 0 {
                     bucket.costUSD += usdCost
                     bucket.hasCost = true
                 }
+            } else if day == todayKey,
+                      let five = input.antigravitySnapshot?.quotaBridge?.fiveHour,
+                      five.isCurrent(at: now),
+                      let bridgeCost = five.estimatedCostUSD,
+                      bridgeCost.isFinite, bridgeCost > 0 {
+                bucket.costUSD += bridgeCost
+                bucket.hasCost = true
             }
             liveBuckets[key] = bucket
         }
@@ -527,16 +612,31 @@ public enum GitHubCardAggregator {
         return nil
     }
 
+    private static func inferAntigravityFallbackProvider(_ rawName: String?) -> String {
+        let lower = (rawName ?? "").lowercased()
+        if lower.contains("claude") { return "claude" }
+        if lower.contains("gpt") || lower.contains("codex") || lower.contains("o3") || lower.contains("o4") { return "chatgpt" }
+        return "gemini"
+    }
+
     private static func tokenCostUSD(
         inputTokens: Int64,
         cachedInputTokens: Int64,
         outputTokens: Int64,
         model: APIModel,
-        settings: AppSettings
+        settings: AppSettings,
+        inputIncludesCached: Bool = true
     ) -> Double {
-        let totalIn = max(0, inputTokens)
-        let cached = min(totalIn, max(0, cachedInputTokens))
-        let uncached = max(0, totalIn - cached)
+        let cached: Int64
+        let uncached: Int64
+        if inputIncludesCached {
+            let totalIn = max(0, inputTokens)
+            cached = min(totalIn, max(0, cachedInputTokens))
+            uncached = max(0, totalIn - cached)
+        } else {
+            uncached = max(0, inputTokens)
+            cached = max(0, cachedInputTokens)
+        }
         let out = max(0, outputTokens)
         let cachedPrice = model.cachedInput ?? model.input
         let raw = (Double(uncached) * model.input + Double(cached) * cachedPrice + Double(out) * model.output) / 1_000_000.0

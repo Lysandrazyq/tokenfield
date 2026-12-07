@@ -12,10 +12,20 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-const PLUGIN_VERSION = '1.0.0';
+const PLUGIN_VERSION = '1.1.0';
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_TRANSCRIPT_SCAN = 48;
+const STALE_RESET_GRACE_MS = 12 * 60 * 60 * 1000;
+const STALE_OBSERVED_MAX_MS = 48 * 60 * 60 * 1000;
+const SCAN_CACHE_VERSION = 2;
+
+function formatLocalDay(ms) {
+  const d = new Date(ms);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 function emptyBucket() {
   return {
@@ -31,7 +41,8 @@ function addEntryToBucket(bucket, entry) {
   bucket.inputTokens += entry.inputTokens;
   bucket.outputTokens += entry.outputTokens;
   bucket.cacheReadTokens += entry.cacheReadTokens;
-  bucket.totalTokens += entry.inputTokens + entry.outputTokens;
+  // Match Codex/OpenAI total_tokens semantics where cached input tokens are part of total input volume.
+  bucket.totalTokens += entry.inputTokens + entry.cacheReadTokens + entry.outputTokens;
   bucket.requests += 1;
 }
 
@@ -134,7 +145,7 @@ function parseTranscriptFile(filePath) {
 function loadScanCache(cachePath) {
   try {
     const parsed = JSON.parse(readFileSync(cachePath, 'utf8'));
-    if (parsed && parsed.version === 1 && parsed.files && typeof parsed.files === 'object') {
+    if (parsed && parsed.version === SCAN_CACHE_VERSION && parsed.files && typeof parsed.files === 'object') {
       return parsed.files;
     }
   } catch {}
@@ -165,19 +176,18 @@ function scanTranscripts(appDataDir, cachePath, activeConversationId, nowMs) {
         continue;
       }
       if (!st.isFile()) continue;
-      // Ignore sessions older than 8 days unless explicitly active
-      if (convId !== activeConversationId && nowMs - st.mtimeMs > SEVEN_DAYS_MS + 86_400_000) {
-        continue;
-      }
       candidates.push({ convId, logPath, mtimeMs: st.mtimeMs, size: st.size });
     }
   }
 
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  const selected = candidates.slice(0, MAX_TRANSCRIPT_SCAN);
-  if (activeConversationId && !selected.some(c => c.convId === activeConversationId)) {
-    const match = candidates.find(c => c.convId === activeConversationId);
-    if (match) selected.unshift(match);
+  const selected = candidates;
+  if (activeConversationId) {
+    const idx = selected.findIndex(c => c.convId === activeConversationId);
+    if (idx > 0) {
+      const [match] = selected.splice(idx, 1);
+      selected.unshift(match);
+    }
   }
 
   const startOfToday = new Date(nowMs);
@@ -189,6 +199,7 @@ function scanTranscripts(appDataDir, cachePath, activeConversationId, nowMs) {
   const window5hUsage = emptyBucket();
   const todayUsage = emptyBucket();
   const window7dUsage = emptyBucket();
+  const dailyMap = new Map();
 
   let currentSession = null;
   let globalLatestModel = '';
@@ -220,6 +231,27 @@ function scanTranscripts(appDataDir, cachePath, activeConversationId, nowMs) {
       if (entry.ts >= fiveHoursAgoMs) addEntryToBucket(window5hUsage, entry);
       if (entry.ts >= todayStartMs) addEntryToBucket(todayUsage, entry);
       if (entry.ts >= sevenDaysAgoMs) addEntryToBucket(window7dUsage, entry);
+
+      const stampMs = entry.ts > 0 ? entry.ts : (parsed.lastActivityMs || item.mtimeMs);
+      if (Number.isFinite(stampMs) && stampMs > 0) {
+        const dayKey = formatLocalDay(stampMs);
+        let dayBucket = dailyMap.get(dayKey);
+        if (!dayBucket) {
+          dayBucket = {
+            date: dayKey,
+            model: null,
+            ...emptyBucket(),
+            lastActivityMs: 0
+          };
+          dailyMap.set(dayKey, dayBucket);
+        }
+        addEntryToBucket(dayBucket, entry);
+        if (stampMs >= dayBucket.lastActivityMs) {
+          dayBucket.lastActivityMs = stampMs;
+          if (entry.model) dayBucket.model = entry.model;
+          else if (!dayBucket.model && parsed.latestModel) dayBucket.model = parsed.latestModel;
+        }
+      }
     }
 
     const isTargetSession = activeConversationId
@@ -238,13 +270,27 @@ function scanTranscripts(appDataDir, cachePath, activeConversationId, nowMs) {
   }
 
   try {
-    atomicWriteJson(cachePath, { version: 1, files: nextCache });
+    atomicWriteJson(cachePath, { version: SCAN_CACHE_VERSION, files: nextCache });
   } catch {}
+
+  const dailyUsage = Array.from(dailyMap.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map(item => ({
+      date: item.date,
+      model: item.model || null,
+      inputTokens: item.inputTokens,
+      outputTokens: item.outputTokens,
+      cacheReadTokens: item.cacheReadTokens,
+      totalTokens: item.totalTokens,
+      requests: item.requests,
+      lastActivityAt: item.lastActivityMs > 0 ? new Date(item.lastActivityMs).toISOString() : null
+    }));
 
   return {
     window5hUsage,
     todayUsage,
     window7dUsage,
+    dailyUsage,
     currentSession,
     latestModel: currentSession?.model || globalLatestModel || null
   };
@@ -292,6 +338,9 @@ function readOptionalQuotaSamples(appDataDir, preferredPool, nowMs) {
     const clampedRemaining = Math.max(0, Math.min(100, Math.round(fraction * 10000) / 100));
     const clampedUsed = Math.max(0, Math.min(100, Math.round((100 - clampedRemaining) * 100) / 100));
     const isCurrent = Number.isFinite(resetTimeMs) ? resetTimeMs > nowMs : true;
+    const isTooOldReset = Number.isFinite(resetTimeMs) && resetTimeMs > 0 && (nowMs - resetTimeMs) > STALE_RESET_GRACE_MS;
+    const isTooOldSample = (nowMs - atMs) > STALE_OBSERVED_MAX_MS;
+    if (isTooOldReset || isTooOldSample) return null;
 
     return {
       pool,
@@ -373,7 +422,8 @@ function main() {
     currentSession: scanned.currentSession,
     window5hUsage: scanned.window5hUsage,
     todayUsage: scanned.todayUsage,
-    window7dUsage: scanned.window7dUsage
+    window7dUsage: scanned.window7dUsage,
+    dailyUsage: scanned.dailyUsage
   };
 
   atomicWriteJson(bridgePath, snapshot);

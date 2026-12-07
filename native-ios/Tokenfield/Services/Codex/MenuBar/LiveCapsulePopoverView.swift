@@ -558,8 +558,8 @@ struct LiveCapsulePopoverView: View {
                 }
             }
 
-            let sessionTokens = quota.currentSession?.totalTokens ?? 0
-            let todayTokens = quota.todayUsage?.totalTokens ?? 0
+            let sessionTokens = quota.currentSession?.effectiveTotalTokens ?? 0
+            let todayTokens = quota.todayUsage?.effectiveTotalTokens ?? 0
             let todayRequests = quota.todayUsage?.requests ?? 0
             if sessionTokens > 0 || todayTokens > 0 {
                 HStack(spacing: 8) {

@@ -35,6 +35,7 @@ struct RootView: View {
     @State private var settingsEditing = SettingsEditSession()
     @State private var newAccount: Account?
     @AppStorage("experience.welcome.completed.v1") private var welcomeCompleted = false
+    @AppStorage("experience.onboarding.mac.v1.completed") private var macOnboardingCompleted = false
     @AppStorage("experience.welcome.test.completed.v1") private var testWelcomeCompleted = false
     @AppStorage("features.billing-planning.enabled.v1") private var billingPlanningEnabled = true
     @State private var checkedWelcome = false
@@ -102,6 +103,7 @@ struct RootView: View {
                 Task { await notifications.refreshMobileUsage(.init(), enabled: false) }
             }
         }
+        #endif
         .sheet(isPresented: $showingWelcome, onDismiss: {
             rememberWelcomeDismissal()
             if addAfterWelcome {
@@ -111,7 +113,6 @@ struct RootView: View {
         }) {
             WelcomeView(onAddAccount: { finishWelcome(addAccount: true) }, onDismiss: { finishWelcome(addAccount: false) })
         }
-        #endif
         .sheet(item: $newAccount) { AccountEditor(account: $0) }
         .task {
             if CloudSyncService.signedForCloudKit && folderSync.folderName == nil { await cloud.start(store: store) }
@@ -136,6 +137,7 @@ struct RootView: View {
             cursorMonitor.setForeground(phase == .active)
             #endif
             if phase == .active {
+                prepareWelcome()
                 Task { await refreshExchangeRate() }
                 Task {
                     await notifications.refresh(backup: store.backup)
@@ -635,16 +637,38 @@ struct RootView: View {
 
     private func prepareWelcome() {
         guard !checkedWelcome else { return }
-        checkedWelcome = true
         let arguments = ProcessInfo.processInfo.arguments
         let testing = arguments.contains("--ui-testing")
         if testing && arguments.contains("--reset-onboarding") { testWelcomeCompleted = false }
-        guard !(testing && arguments.contains("--skip-onboarding")) else { return }
+        guard !(testing && arguments.contains("--skip-onboarding")) else {
+            checkedWelcome = true
+            return
+        }
+        #if os(macOS)
+        if MacLaunchAndDockManager.isSilentBackgroundLaunch() && !NSApp.isActive {
+            return
+        }
+        checkedWelcome = true
+        if testing {
+            showingWelcome = WelcomePolicy.shouldPresent(
+                backup: store.backup,
+                completed: testWelcomeCompleted,
+                hasLoadError: store.errorMessage != nil
+            )
+            if !showingWelcome && store.errorMessage == nil && !testWelcomeCompleted {
+                rememberWelcomeDismissal()
+            }
+        } else {
+            showingWelcome = !macOnboardingCompleted && store.errorMessage == nil
+        }
+        #else
+        checkedWelcome = true
         showingWelcome = WelcomePolicy.shouldPresent(backup: store.backup,
             completed: testing ? testWelcomeCompleted : welcomeCompleted, hasLoadError: store.errorMessage != nil)
         if !showingWelcome && store.errorMessage == nil && !(testing ? testWelcomeCompleted : welcomeCompleted) {
             rememberWelcomeDismissal()
         }
+        #endif
     }
 
     private func refreshExchangeRate() async {
@@ -663,8 +687,14 @@ struct RootView: View {
     }
 
     private func rememberWelcomeDismissal() {
-        if ProcessInfo.processInfo.arguments.contains("--ui-testing") { testWelcomeCompleted = true }
-        else { welcomeCompleted = true }
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+            testWelcomeCompleted = true
+        } else {
+            welcomeCompleted = true
+            #if os(macOS)
+            macOnboardingCompleted = true
+            #endif
+        }
     }
 }
 
